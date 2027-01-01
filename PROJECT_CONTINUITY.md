@@ -160,3 +160,11 @@ Tsunagu-Next `work/windows-desktop` HEAD: `bf59c4111009bf2bf71ded22ef2ba5966e120
 - Foram adicionados limites de upload/arquivo/descompressão, cleanup de multipart e criação exclusiva para evitar sobrescrever backups existentes.
 - Setup run anterior `53208087125` validou Go build/vet, mas falhou dois testes em Tsunagu `7a44eeb` (não é o HEAD atual); as expectativas foram corrigidas em `bf59c41`. Nova CI integrada ainda necessária. Nenhum Setup/artefato foi produzido.
 - Não aplicar migrations em DB real nem importar/exportar backup real ainda; usar fixtures e cópias descartáveis. A documentação central e o log cronológico permanecem em Moku-Next.
+
+## Atualização de continuidade — 01/01/2027 (DOC-021)
+
+- O Integrated Setup run Moku `53209085452` resolveu e fixou Tsunagu `c0dc3792f4a1a64fd1c42accafa8e8cbb4d62d29` (confirmado no log: `HEAD is now at c0dc379`). O build Go revelou `undefined: err` nas linhas 155–157 de `backend/internal/api/rest/backup.go`, no ramo que lê backup armazenado.
+- Correção committed em `c5ee3b9ee28f69d3743fa6e417f5028bc3f4afcc`: declarar o erro no escopo do handler, compartilhado pelos ramos arquivo armazenado/upload. Ainda não validado pela CI.
+- Moku Desktop Validation `53209085365` e Windows Rust Validation `53209085337` passaram no Moku `c6583a43b674caff7d6e3d61b791af1d0e24cf9f`.
+- O próximo run integrado precisa resolver o HEAD Tsunagu após este registro e passar por build/vet/test/cross-compile antes de executar as etapas Windows. Sem Setup/artefato até a conclusão.
+- Não foi aberta nem alterada instalação, AppData, DB real ou backup real.
