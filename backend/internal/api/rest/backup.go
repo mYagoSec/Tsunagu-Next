@@ -34,8 +34,14 @@ func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxMihonUploadBytes+(1<<20))
 	if err := r.ParseMultipartForm(64 << 20); err != nil {
-		http.Error(w, "invalid upload", http.StatusBadRequest)
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "backup upload exceeds the 512 MiB import limit", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "invalid upload", http.StatusBadRequest)
+		}
 		return
 	}
 	file, header, err := r.FormFile("file")
@@ -55,21 +61,26 @@ func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-	name := "import-" + time.Now().Format("20060102-150405") + ".tachibk"
+	name := "import-" + time.Now().Format("20060102-150405.000000000") + ".tachibk"
 	dest := filepath.Join(dir, name)
 
-	out, err := os.Create(dest)
+	// Never overwrite an existing backup if two imports happen within the same timestamp.
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-	_, err = io.Copy(out, file)
-	if cerr := out.Close(); err == nil {
-		err = cerr
+	written, copyErr := io.Copy(out, io.LimitReader(file, maxMihonUploadBytes+1))
+	if cerr := out.Close(); copyErr == nil {
+		copyErr = cerr
 	}
-	if err != nil {
+	if copyErr != nil || written > maxMihonUploadBytes {
 		os.Remove(dest)
-		http.Error(w, "server error", http.StatusInternalServerError)
+		if written > maxMihonUploadBytes {
+			http.Error(w, "backup upload exceeds the 512 MiB import limit", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "server error", http.StatusInternalServerError)
+		}
 		return
 	}
 
