@@ -236,6 +236,36 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	}
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&count); err != nil { t.Fatal(err) }
 	if count != 1 { t.Fatalf("extension return/reimport created %d media rows, want 1", count) }
+
+	// Removing an extension again must refresh unavailability while retaining its
+	// historical Source ID, so the same exact source can return another time.
+	if _, err := conn.Exec(`DELETE FROM extensions WHERE id = ?`, returned.ID); err != nil {
+		t.Fatal(err)
+	}
+	var missingExtension sql.NullInt64
+	var lastRemoved sql.NullTime
+	var retainedSourceID sql.NullInt64
+	if err := conn.QueryRow(`SELECT extension_id, extension_removed_at, legacy_source_id
+		FROM media_sources WHERE media_id = ?`, mediaID).
+		Scan(&missingExtension, &lastRemoved, &retainedSourceID); err != nil {
+		t.Fatal(err)
+	}
+	if missingExtension.Valid || !lastRemoved.Valid || !retainedSourceID.Valid || retainedSourceID.Int64 != sourceID {
+		t.Fatalf("second removal lost provenance: extension=%+v removed=%+v legacy=%+v",
+			missingExtension, lastRemoved, retainedSourceID)
+	}
+	returnedAgain := mustCreateExtension(t, q, "com.example.returned.again", sourceID)
+	if err := conn.QueryRow(`SELECT extension_id, package_name, legacy_source_id, extension_removed_at
+		FROM media_sources WHERE media_id = ?`, mediaID).
+		Scan(&relinkedExtensionID, &relinkedPackage, &relinkedLegacyID, &removed); err != nil {
+		t.Fatal(err)
+	}
+	if !relinkedExtensionID.Valid || relinkedExtensionID.Int64 != returnedAgain.ID ||
+		relinkedPackage != returnedAgain.PackageName || !relinkedLegacyID.Valid ||
+		relinkedLegacyID.Int64 != sourceID || removed.Valid {
+		t.Fatalf("second return did not relink: extension=%+v package=%q legacy=%+v removed=%+v",
+			relinkedExtensionID, relinkedPackage, relinkedLegacyID, removed)
+	}
 }
 
 

@@ -11,11 +11,10 @@ BEFORE DELETE ON extensions
 WHEN OLD.source_id != 0
 BEGIN
     UPDATE media_sources
-    SET legacy_source_id = OLD.source_id,
+    SET legacy_source_id = COALESCE(legacy_source_id, OLD.source_id),
         extension_removed_at = CURRENT_TIMESTAMP
     WHERE kind = 'extension'
-      AND extension_id = OLD.id
-      AND legacy_source_id IS NULL;
+      AND extension_id = OLD.id;
 END;
 
 -- Existing rows already attached to a known extension can recover their exact legacy source ID.
