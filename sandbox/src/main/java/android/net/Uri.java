@@ -43,7 +43,8 @@ public class Uri implements Comparable<Uri> {
 
     public static Uri fromFile(File file) {
         if (file == null) throw new NullPointerException("file");
-        return new Builder().scheme("file").authority("").path(file.getAbsolutePath()).build();
+        String path = file.getAbsolutePath().replace(File.separatorChar, '/');
+        return new Builder().scheme("file").authority("").path(path).build();
     }
 
     public String getScheme() { return scheme; }
