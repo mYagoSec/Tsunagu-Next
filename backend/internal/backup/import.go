@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -47,23 +48,30 @@ func b2i(b bool) int64 {
 	return 0
 }
 
+// itemImportFailure marks a failed title transaction. Transaction setup and commit
+// failures remain fatal so a damaged database connection is not misreported as bad data.
+type itemImportFailure struct { err error }
+
+func (e itemImportFailure) Error() string { return e.err.Error() }
+func (e itemImportFailure) Unwrap() error { return e.err }
+
 func Import(ctx context.Context, q *sqlcgen.Queries, b *mihonpb.Backup) (ImportResult, error) {
-	return importWith(ctx, b, func(fn func(*sqlcgen.Queries) error) error { return fn(q) })
+	return importWith(ctx, b, func(fn func(*sqlcgen.Queries) error) error {
+		if err := fn(q); err != nil { return itemImportFailure{err: err} }
+		return nil
+	})
 }
 
-const importBatch = 25
-
-// ImportDB commits in batches so no title is left half imported.
+// ImportDB commits setup once and each title independently. One malformed title cannot
+// roll back its neighbours or prevent later entries from being attempted.
 func ImportDB(ctx context.Context, db *sql.DB, b *mihonpb.Backup) (ImportResult, error) {
 	q := sqlcgen.New(db)
 	return importWith(ctx, b, func(fn func(*sqlcgen.Queries) error) error {
 		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		if err := fn(q.WithTx(tx)); err != nil {
 			_ = tx.Rollback()
-			return err
+			return itemImportFailure{err: err}
 		}
 		return tx.Commit()
 	})
@@ -88,25 +96,25 @@ func importWith(ctx context.Context, b *mihonpb.Backup, inTx func(func(*sqlcgen.
 		return res, err
 	}
 
-	for start := 0; start < len(b.Manga); start += importBatch {
-		end := min(start+importBatch, len(b.Manga))
-		batch := ImportResult{}
+	for index, bm := range b.Manga {
+		item := ImportResult{}
 		err := inTx(func(q *sqlcgen.Queries) error {
-			batch = ImportResult{}
-			for _, bm := range b.Manga[start:end] {
-				if err := importManga(ctx, q, bm, lk, &batch); err != nil {
-					return err
-				}
-			}
-			return nil
+			return importManga(ctx, q, bm, lk, &item)
 		})
 		if err != nil {
-			return res, err
+			if ctx.Err() != nil { return res, ctx.Err() }
+			var itemErr itemImportFailure
+			if !errors.As(err, &itemErr) { return res, err }
+			title := fmt.Sprintf("entry %d", index+1)
+			if bm != nil && strings.TrimSpace(bm.Title) != "" { title = bm.Title }
+			res.MangaSkipped++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("skipped %q after an isolated import failure: %v", title, itemErr.err))
+			continue
 		}
-		res.MangaImported += batch.MangaImported
-		res.MangaSkipped += batch.MangaSkipped
-		res.TrackingImported += batch.TrackingImported
-		res.Warnings = append(res.Warnings, batch.Warnings...)
+		res.MangaImported += item.MangaImported
+		res.MangaSkipped += item.MangaSkipped
+		res.TrackingImported += item.TrackingImported
+		res.Warnings = append(res.Warnings, item.Warnings...)
 	}
 	return res, nil
 }

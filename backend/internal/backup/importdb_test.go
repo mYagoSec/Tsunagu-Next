@@ -166,6 +166,54 @@ func TestImportDBInBatches(t *testing.T) {
 	}
 }
 
+
+// A failed title is rolled back by itself while later entries still import.
+func TestImportDBContinuesAfterTitleFailure(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "isolated-import.db"))
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+	mustCreateExtension(t, q, "com.example.isolated", 4242)
+
+	if _, err := conn.Exec(`CREATE TRIGGER fail_one_import_title
+		BEFORE INSERT ON media WHEN NEW.title = 'Broken import'
+		BEGIN SELECT RAISE(ABORT, 'simulated single-title failure'); END;`); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &mihonpb.Backup{Manga: []*mihonpb.BackupManga{
+		{Source: 4242, Url: "/good-before", Title: "Good before"},
+		{Source: 4242, Url: "/broken", Title: "Broken import", Chapters: []*mihonpb.BackupChapter{
+			{Url: "/broken/chapter-1", Name: "Chapter 1", ChapterNumber: 1},
+		}},
+		{Source: 4242, Url: "/good-after", Title: "Good after"},
+	}}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil { t.Fatal(err) }
+	if res.MangaImported != 2 || res.MangaSkipped != 1 || len(res.Warnings) != 1 ||
+		!strings.Contains(res.Warnings[0], "Broken import") ||
+		!strings.Contains(res.Warnings[0], "simulated single-title failure") {
+		t.Fatalf("isolated import result = %+v", res)
+	}
+
+	var count int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media WHERE title IN ('Good before', 'Good after')`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 { t.Fatalf("successful neighbouring titles = %d, want 2", count) }
+	var bad int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media WHERE title = 'Broken import'`).Scan(&bad); err != nil {
+		t.Fatal(err)
+	}
+	if bad != 0 { t.Fatalf("failed title left %d partial media rows", bad) }
+	var chapters int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM chapters WHERE external_id = '/broken/chapter-1'`).Scan(&chapters); err != nil {
+		t.Fatal(err)
+	}
+	if chapters != 0 { t.Fatalf("failed title left %d partial chapters", chapters) }
+}
+
 // Unavailable sources remain usable library records, and only an exact unique Source ID can relink them.
 func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *testing.T) {
 	ctx := context.Background()
