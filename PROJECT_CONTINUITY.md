@@ -103,3 +103,10 @@ A real .tachibk export/import comparison using a disposable Suwayomi backup rema
 - Corrigido em Tsunagu-Next commit `0efb392aed4aee53a69014d6be85f557c45197e6`: `backupDescription` agora é variável local endereçável. A alteração é apenas no fixture/teste; o comportamento de produção não foi alterado.
 - `go test ./...` e as seis cross-compilações não foram executados na tentativa 53151850065 porque o gate vet falhou. O Setup foi bloqueado corretamente e não produziu artefato.
 - Próxima rodada do Moku deve resolver e validar o branch após este commit; não considerar o SHA anterior verde.
+
+
+### Segunda correção do Go vet no fixture DateAdded — 01/01/2027
+
+- A segunda validação após o primeiro ajuste concluiu `go build ./...` com sucesso e voltou a falhar em `go vet ./...`.
+- O erro agora era somente o formato da mensagem: `addedAt` foi corretamente migrado para `sql.NullTime`, mas o `t.Fatalf` ainda usava `%d`. Corrigido para `%+v` no commit `5200c8860fd2dc72cd58a5570021ebfc35ed1bb1`.
+- A nova tentativa deverá fixar um SHA posterior a `5200c886`. Build/vet/tests/cross-compiles ainda não foram todos aprovados; não declarar backend verde com base nos dois builds parciais anteriores.
