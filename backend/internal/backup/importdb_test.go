@@ -252,7 +252,7 @@ func TestPreviewImportReconcilesEntriesWithoutMutatingDatabase(t *testing.T) {
 	}
 	preview, err := backup.PreviewImport(ctx, conn, b)
 	if err != nil { t.Fatal(err) }
-	if preview.TotalEntries != 7 || preview.InvalidEntries != 1 || preview.ExistingEntries != 1 || preview.NewEntries != 2 ||
+	if preview.TotalEntries != 7 || preview.InvalidEntries != 1 || preview.ExistingEntries != 1 || preview.NewEntries != 3 ||
 		preview.ConflictEntries != 1 || preview.UnassociableEntries != 1 ||
 		preview.SourceResolvedEntries != 2 || preview.SourceUnavailableEntries != 1 ||
 		preview.SourceAmbiguousEntries != 1 || preview.CategoriesToCreate != 1 {
@@ -798,7 +798,7 @@ func TestImportRelinksWhenExistingExtensionLearnsSourceID(t *testing.T) {
 }
 
 // An ambiguous legacy identity must not pick the first matching MediaSource row.
-func TestGetImportedUnavailableSourceRefusesDuplicateProvenance(t *testing.T) {
+func TestImportSkipsDuplicateUnavailableProvenanceWithWarning(t *testing.T) {
 	ctx := context.Background()
 	conn, err := tdb.Open(filepath.Join(t.TempDir(), "duplicate-provenance.db"))
 	if err != nil {
@@ -837,9 +837,13 @@ func TestGetImportedUnavailableSourceRefusesDuplicateProvenance(t *testing.T) {
 	if err != sql.ErrNoRows {
 		t.Fatalf("ambiguous lookup error = %v, want sql.ErrNoRows", err)
 	}
-	if _, importErr := backup.ImportDB(ctx, conn, b); importErr == nil ||
-		!strings.Contains(importErr.Error(), "provenance is ambiguous") {
-		t.Fatalf("ambiguous reimport error = %v, want an explicit safe refusal", importErr)
+	result, importErr := backup.ImportDB(ctx, conn, b)
+	if importErr != nil {
+		t.Fatalf("ambiguous item should be isolated from neighbouring imports: %v", importErr)
+	}
+	if result.MangaImported != 0 || result.MangaSkipped != 1 || len(result.Warnings) != 1 ||
+		!strings.Contains(result.Warnings[0], "provenance is ambiguous") {
+		t.Fatalf("ambiguous reimport result = %+v, want one safely skipped entry with an explicit warning", result)
 	}
 	var titles int
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&titles); err != nil {
