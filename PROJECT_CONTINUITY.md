@@ -110,3 +110,11 @@ A real .tachibk export/import comparison using a disposable Suwayomi backup rema
 - A segunda validação após o primeiro ajuste concluiu `go build ./...` com sucesso e voltou a falhar em `go vet ./...`.
 - O erro agora era somente o formato da mensagem: `addedAt` foi corretamente migrado para `sql.NullTime`, mas o `t.Fatalf` ainda usava `%d`. Corrigido para `%+v` no commit `5200c8860fd2dc72cd58a5570021ebfc35ed1bb1`.
 - A nova tentativa deverá fixar um SHA posterior a `5200c886`. Build/vet/tests/cross-compiles ainda não foram todos aprovados; não declarar backend verde com base nos dois builds parciais anteriores.
+
+
+### Terceiro ajuste do fixture do provider tag — 01/01/2027
+
+- No run Moku Setup `53152878922`, Go build e go vet passaram e a suíte completa `go test ./...` executou todos os pacotes, com duas falhas apenas nas novas asserções dos testes `TestImportLocalEntryPreservesProviderEnrichment` e `TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns`.
+- O fixture insere a tag fonte `Food`; o vocabulário `tagvocab` a normaliza corretamente para a forma canônica `Cooking` (Theme). O resolvedor preservou a tag; as consultas de teste estavam procurando o alias original.
+- Corrigido em commit `4f93a99f7e51e4d6aee64c37bf2f04bdbd06e25e`: as duas asserções consultam `Cooking`, mantendo `Food` como valor recebido do provedor. A correção é apenas no fixture e também valida o mapeamento de alias.
+- O workflow anterior não chegou às seis cross-compilações porque os testes falharam; frontend e Rust Moku passaram. Nova execução deve fixar o branch após este commit antes de considerar o backend verde.
