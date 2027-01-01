@@ -148,3 +148,15 @@ Fixes in the current branch:
 - No tests were skipped or disabled. Runtime URI behavior and layout algorithm were not changed; only platform assumptions in tests were corrected.
 - The failed installer run `53154663060` had backend Go build/vet/tests and six cross-compiles green, Windows backend compile green, but Gradle failed these two tests; no Tauri/NSIS artifact was made.
 - The next Moku Setup run must include these test fixes and repeat the full chain: Linux/Nix Go, six cross-compiles, Windows backend, Gradle test/shadowJar, jlink runtime, component validation, Tauri/NSIS, manifest and SHA-256 verification.
+
+
+## Atualização de continuidade — 01/01/2027 (DOC-020)
+
+Tsunagu-Next `work/windows-desktop` HEAD: `bf59c4111009bf2bf71ded22ef2ba5966e1202da`.
+
+- O endpoint `POST /api/backups/preview` decodifica .tachibk sem persistir upload e reconcilia por Source ID/ExternalID exatos, incluindo Source indisponível/ambígua, existente/nova, conflito, inválida/não associável e categorias. A operação é read-only.
+- Moku-Next `ba06dedcbf1c0171e1354892c96389414134120c` chama a prévia primeiro e mantém bytes/nome até confirmação explícita; cancelar descarta o estado sem importar.
+- O importador usa transações por obra, isola erros, mantém metadados de Source separados dos campos enriquecidos pelo resolvedor e pula entradas duplicadas/sem URL com warnings. Um par de proveniência persistida ambígua é recusado para aquela obra, sem associação automática.
+- Foram adicionados limites de upload/arquivo/descompressão, cleanup de multipart e criação exclusiva para evitar sobrescrever backups existentes.
+- Setup run anterior `53208087125` validou Go build/vet, mas falhou dois testes em Tsunagu `7a44eeb` (não é o HEAD atual); as expectativas foram corrigidas em `bf59c41`. Nova CI integrada ainda necessária. Nenhum Setup/artefato foi produzido.
+- Não aplicar migrations em DB real nem importar/exportar backup real ainda; usar fixtures e cópias descartáveis. A documentação central e o log cronológico permanecem em Moku-Next.
