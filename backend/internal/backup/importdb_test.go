@@ -314,6 +314,37 @@ func TestImportDBFailedFirstEntryDoesNotCacheSourceEnabled(t *testing.T) {
 	}
 }
 
+
+func TestImportDBSkipsDuplicateAndUnassociableBackupEntries(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "duplicate-preview-import.db"))
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+	mustCreateExtension(t, q, "com.example.duplicate-preview", 6262)
+
+	b := &mihonpb.Backup{Manga: []*mihonpb.BackupManga{
+		{Source: 6262, Url: "/same-title", Title: "Original entry"},
+		{Source: 6262, Url: "/same-title", Title: "Duplicate entry"},
+		{Source: 6262, Url: "", Title: "Missing external ID"},
+	}}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil { t.Fatal(err) }
+	if res.MangaImported != 1 || res.MangaSkipped != 2 || len(res.Warnings) != 2 {
+		t.Fatalf("duplicate/unassociable import result = %+v", res)
+	}
+	if !strings.Contains(res.Warnings[0], "duplicate Source identity") ||
+		!strings.Contains(res.Warnings[1], "no external Source URL") {
+		t.Fatalf("unexpected skip warnings: %+v", res.Warnings)
+	}
+	var count int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 {
+		t.Fatalf("import created %d media rows for one valid Source identity, want 1", count)
+	}
+}
+
+
 // Unavailable sources remain usable library records, and only an exact unique Source ID can relink them.
 func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *testing.T) {
 	ctx := context.Background()

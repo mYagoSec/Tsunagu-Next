@@ -96,7 +96,22 @@ func importWith(ctx context.Context, b *mihonpb.Backup, inTx func(func(*sqlcgen.
 		return res, err
 	}
 
+	seenSourceURLs := make(map[string]int, len(b.Manga))
 	for index, bm := range b.Manga {
+		if bm != nil {
+			if strings.TrimSpace(bm.Url) == "" {
+				res.MangaSkipped++
+				res.Warnings = append(res.Warnings, fmt.Sprintf("skipped %q: backup entry has no external Source URL", bm.Title))
+				continue
+			}
+			identity := fmt.Sprintf("%d\x1f%s", bm.Source, bm.Url)
+			if first, ok := seenSourceURLs[identity]; ok {
+				res.MangaSkipped++
+				res.Warnings = append(res.Warnings, fmt.Sprintf("skipped duplicate Source identity %d/%s at entry %d (first seen at entry %d)", bm.Source, bm.Url, index+1, first))
+				continue
+			}
+			seenSourceURLs[identity] = index + 1
+		}
 		item := ImportResult{}
 		err := inTx(func(q *sqlcgen.Queries) error {
 			return importManga(ctx, q, bm, lk, &item)
