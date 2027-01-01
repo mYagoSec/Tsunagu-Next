@@ -32,7 +32,7 @@ type ImportPreviewItem struct {
 	SourceName   string `json:"sourceName"`
 	ExternalID   string `json:"externalId"`
 	Status       string `json:"status"`
-	SourceStatus string `json:"sourceStatus"`
+	SourceStatus string `json:"sourceStatus,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 }
 
