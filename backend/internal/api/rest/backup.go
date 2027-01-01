@@ -134,12 +134,11 @@ func (h *BackupPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		path := filepath.Join(h.Cfg.Config().DataDir, "backups", name)
-		raw, err := os.ReadFile(path)
-		if err != nil {
+		if _, err := os.Stat(path); err != nil {
 			http.Error(w, "backup file not found", http.StatusNotFound)
 			return
 		}
-		decodedBackup, err = backup.ReadMihonBytes(raw)
+		decodedBackup, err = backup.ReadMihonFile(path)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("invalid backup file: %v", err), http.StatusBadRequest)
 			return
