@@ -54,7 +54,9 @@ class TextLayoutTest {
             }
         }
         assertTrue(inkedRows.size > layout.getLineCount() * 10, "${inkedRows.size} rows have ink")
-        assertTrue(minInkX >= 50, "ink begins outside the left edge at x=$minInkX")
+        // AWT's anti-aliased glyph bounds can spill one raster pixel beyond the advance box.
+        // Keep the test focused on real clipping instead of rejecting that font-rendering edge.
+        assertTrue(minInkX >= 49, "ink extends more than one raster pixel beyond the left edge at x=$minInkX")
         assertTrue(maxInkX < 50 + layout.getWidth() + 1, "visible ink reaches x=$maxInkX beyond the layout width ${layout.getWidth()}")
         val lastInkedRow = inkedRows.maxOrNull() ?: -1
         assertTrue(lastInkedRow < layout.getHeight() + 25, "ink below the layout at row $lastInkedRow")
