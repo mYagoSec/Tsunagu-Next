@@ -361,6 +361,21 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	if len(exported.Manga) != 1 || exported.Manga[0].Source != sourceID {
 		t.Fatalf("exported source identity = %+v, want Source ID %d", exported.Manga, sourceID)
 	}
+	exportedEntry := exported.Manga[0]
+	if exportedEntry.Title != "Unavailable PT-BR entry" ||
+		exportedEntry.Description == nil || *exportedEntry.Description != description ||
+		exportedEntry.Author == nil || *exportedEntry.Author != author ||
+		exportedEntry.Artist == nil || *exportedEntry.Artist != artist ||
+		exportedEntry.ThumbnailUrl == nil || *exportedEntry.ThumbnailUrl != cover {
+		t.Fatalf("export did not use the retained source-specific fields: %+v", exportedEntry)
+	}
+	exportedGenres := make(map[string]bool)
+	for _, genre := range exportedEntry.Genre {
+		exportedGenres[genre] = true
+	}
+	if len(exportedGenres) != 2 || !exportedGenres["Action"] || !exportedGenres["Adventure"] || exportedGenres["Drama"] {
+		t.Fatalf("export mixed provider genres into the source's Mihon genres: %+v", exportedEntry.Genre)
+	}
 	foundSource := false
 	for _, exportedSource := range exported.Sources {
 		if exportedSource.SourceId == sourceID && exportedSource.Name == "XComic PT-BR" {

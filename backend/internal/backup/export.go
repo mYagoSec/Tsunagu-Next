@@ -121,22 +121,17 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 		}
 	}
 
-	genreRows, err := q.ListGenresByMediaIDs(ctx, mediaIDs)
+	sourceIDs := make([]int64, 0, len(sourceRows))
+	for _, source := range sourceRows {
+		sourceIDs = append(sourceIDs, source.ID)
+	}
+	sourceGenreRows, err := q.ListSourceGenresByIDs(ctx, sourceIDs)
 	if err != nil {
 		return nil, err
 	}
-	genresByMedia := make(map[int64][]string)
-	for _, row := range genreRows {
-		genresByMedia[row.MediaID] = append(genresByMedia[row.MediaID], row.Name)
-	}
-
-	descRows, err := q.ListDescriptionsByMediaIDs(ctx, mediaIDs)
-	if err != nil {
-		return nil, err
-	}
-	descByMedia := make(map[int64]string, len(descRows))
-	for _, row := range descRows {
-		descByMedia[row.ID] = row.Description
+	genresBySource := make(map[int64][]string)
+	for _, row := range sourceGenreRows {
+		genresBySource[row.SourceID] = append(genresBySource[row.SourceID], row.Name)
 	}
 
 	trackerLinks, err := q.ListTrackerLinksByMediaIDs(ctx, mediaIDs)
@@ -288,12 +283,16 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 			})
 		}
 
+		exportTitle := activeSource.Title
+		if exportTitle == "" {
+			exportTitle = m.Title
+		}
 		bm := &mihonpb.BackupManga{
 			Source:      sourceID,
-			Url:         m.ExternalID,
-			Title:       m.Title,
-			Genre:       genresByMedia[m.ID],
-			Status:      statusToInt(m.Status.String),
+			Url:         activeSource.ExternalID,
+			Title:       exportTitle,
+			Genre:       genresBySource[activeSource.ID],
+			Status:      statusToInt(activeSource.Status.String),
 			Chapters:    bkChapters,
 			Categories:  foldersByMedia[m.ID],
 			Tracking:    tracking,
@@ -301,17 +300,17 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 			Favorite:    true,
 			Initialized: m.DetailsFetchedAt.Valid,
 		}
-		if m.Artist.String != "" {
-			bm.Artist = &m.Artist.String
+		if activeSource.Artist.Valid && activeSource.Artist.String != "" {
+			bm.Artist = &activeSource.Artist.String
 		}
-		if m.Author.String != "" {
-			bm.Author = &m.Author.String
+		if activeSource.Author.Valid && activeSource.Author.String != "" {
+			bm.Author = &activeSource.Author.String
 		}
-		if d := descByMedia[m.ID]; d != "" {
-			bm.Description = &d
+		if activeSource.Description.Valid && activeSource.Description.String != "" {
+			bm.Description = &activeSource.Description.String
 		}
-		cover := m.CoverPath.String
-		if cover != "" {
+		if activeSource.CoverUrl.Valid && activeSource.CoverUrl.String != "" {
+			cover := activeSource.CoverUrl.String
 			bm.ThumbnailUrl = &cover
 		}
 		if m.AddedAt.Valid {

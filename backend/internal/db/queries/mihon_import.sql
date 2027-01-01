@@ -47,7 +47,7 @@ UPDATE chapters SET date_fetched_at = ? WHERE id = ?;
 -- that are currently absent but retain their numeric Mihon Source ID.
 -- name: ListMediaSourcesForBackup :many
 SELECT id, media_id, kind, extension_id, extension_name, package_name, external_id,
-       legacy_source_id, priority
+       legacy_source_id, title, cover_url, description, status, author, artist, priority
 FROM media_sources
 WHERE media_id IN (sqlc.slice('media_ids'))
 ORDER BY media_id, priority, id;
@@ -58,3 +58,10 @@ SELECT id, date_fetched_at
 FROM chapters
 WHERE id IN (sqlc.slice('chapter_ids'))
   AND date_fetched_at IS NOT NULL;
+
+-- Export source-specific genres instead of provider-merged media genres.
+-- name: ListSourceGenresByIDs :many
+SELECT source_id, name
+FROM media_source_genres
+WHERE source_id IN (sqlc.slice('source_ids'))
+ORDER BY source_id, name;

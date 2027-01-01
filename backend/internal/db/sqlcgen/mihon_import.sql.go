@@ -179,22 +179,28 @@ func (q *Queries) UpdateImportedMediaDateAdded(ctx context.Context, arg UpdateIm
 
 const listMediaSourcesForBackup = `-- name: ListMediaSourcesForBackup :many
 SELECT id, media_id, kind, extension_id, extension_name, package_name, external_id,
-       legacy_source_id, priority
+       legacy_source_id, title, cover_url, description, status, author, artist, priority
 FROM media_sources
 WHERE media_id IN (/*SLICE:media_ids*/?)
 ORDER BY media_id, priority, id
 `
 
 type ListMediaSourcesForBackupRow struct {
-	ID              int64         `json:"id"`
-	MediaID         int64         `json:"media_id"`
-	Kind            string        `json:"kind"`
-	ExtensionID     sql.NullInt64 `json:"extension_id"`
-	ExtensionName   string        `json:"extension_name"`
-	PackageName     string        `json:"package_name"`
-	ExternalID      string        `json:"external_id"`
-	LegacySourceID  sql.NullInt64 `json:"legacy_source_id"`
-	Priority        int64         `json:"priority"`
+	ID              int64          `json:"id"`
+	MediaID         int64          `json:"media_id"`
+	Kind            string         `json:"kind"`
+	ExtensionID     sql.NullInt64  `json:"extension_id"`
+	ExtensionName   string         `json:"extension_name"`
+	PackageName     string         `json:"package_name"`
+	ExternalID      string         `json:"external_id"`
+	LegacySourceID  sql.NullInt64  `json:"legacy_source_id"`
+	Title           string         `json:"title"`
+	CoverUrl        sql.NullString `json:"cover_url"`
+	Description     sql.NullString `json:"description"`
+	Status          sql.NullString `json:"status"`
+	Author          sql.NullString `json:"author"`
+	Artist          sql.NullString `json:"artist"`
+	Priority        int64          `json:"priority"`
 }
 
 func (q *Queries) ListMediaSourcesForBackup(ctx context.Context, mediaIds []int64) ([]ListMediaSourcesForBackupRow, error) {
@@ -218,7 +224,8 @@ func (q *Queries) ListMediaSourcesForBackup(ctx context.Context, mediaIds []int6
 		var i ListMediaSourcesForBackupRow
 		if err := rows.Scan(
 			&i.ID, &i.MediaID, &i.Kind, &i.ExtensionID, &i.ExtensionName,
-			&i.PackageName, &i.ExternalID, &i.LegacySourceID, &i.Priority,
+			&i.PackageName, &i.ExternalID, &i.LegacySourceID, &i.Title, &i.CoverUrl,
+			&i.Description, &i.Status, &i.Author, &i.Artist, &i.Priority,
 		); err != nil {
 			return nil, err
 		}
@@ -265,6 +272,51 @@ func (q *Queries) ListChapterFetchDatesByIDs(ctx context.Context, chapterIds []i
 	for rows.Next() {
 		var i ListChapterFetchDatesByIDsRow
 		if err := rows.Scan(&i.ID, &i.DateFetchedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSourceGenresByIDs = `-- name: ListSourceGenresByIDs :many
+SELECT source_id, name
+FROM media_source_genres
+WHERE source_id IN (/*SLICE:source_ids*/?)
+ORDER BY source_id, name
+`
+
+type ListSourceGenresByIDsRow struct {
+	SourceID int64  `json:"source_id"`
+	Name     string `json:"name"`
+}
+
+func (q *Queries) ListSourceGenresByIDs(ctx context.Context, sourceIds []int64) ([]ListSourceGenresByIDsRow, error) {
+	query := listSourceGenresByIDs
+	var queryParams []interface{}
+	if len(sourceIds) > 0 {
+		for _, v := range sourceIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:source_ids*/?", strings.Repeat(",?", len(sourceIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:source_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSourceGenresByIDsRow{}
+	for rows.Next() {
+		var i ListSourceGenresByIDsRow
+		if err := rows.Scan(&i.SourceID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
