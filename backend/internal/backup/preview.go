@@ -58,15 +58,21 @@ func PreviewImport(ctx context.Context, db *sql.DB, b *mihonpb.Backup) (ImportPr
 			sourceNames[source.SourceId] = strings.TrimSpace(source.Name)
 		}
 	}
+	seenCategories := make(map[string]struct{}, len(b.Categories))
 	for _, category := range b.Categories {
 		if category == nil {
 			continue
 		}
-		_, err := q.GetCustomFolderByName(ctx, category.Name)
+		name := strings.TrimSpace(category.Name)
+		if _, seen := seenCategories[name]; seen {
+			continue
+		}
+		seenCategories[name] = struct{}{}
+		_, err := q.GetCustomFolderByName(ctx, name)
 		if err == sql.ErrNoRows {
 			preview.CategoriesToCreate++
 		} else if err != nil {
-			return preview, fmt.Errorf("inspect backup category %q: %w", category.Name, err)
+			return preview, fmt.Errorf("inspect backup category %q: %w", name, err)
 		}
 	}
 

@@ -35,9 +35,24 @@ func WriteMihonFile(path string, b *mihonpb.Backup) error {
 const maxMihonBackupDecodedBytes = 1 << 30
 
 func ReadMihonFile(path string) (*mihonpb.Backup, error) {
-	raw, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > maxMihonBackupDecodedBytes {
+		return nil, fmt.Errorf("backup exceeds the %d-byte size limit", maxMihonBackupDecodedBytes)
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, maxMihonBackupDecodedBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > maxMihonBackupDecodedBytes {
+		return nil, fmt.Errorf("backup exceeds the %d-byte size limit", maxMihonBackupDecodedBytes)
 	}
 	return ReadMihonBytes(raw)
 }

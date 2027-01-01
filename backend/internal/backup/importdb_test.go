@@ -236,7 +236,10 @@ func TestPreviewImportReconcilesEntriesWithoutMutatingDatabase(t *testing.T) {
 
 	b := &mihonpb.Backup{
 		Sources: []*mihonpb.BackupSource{{Name: "Unavailable scans (PT-BR)", SourceId: 9900}},
-		Categories: []*mihonpb.BackupCategory{{Name: "Preview-only folder"}},
+		Categories: []*mihonpb.BackupCategory{
+			{Name: "Preview-only folder"},
+			{Name: "Preview-only folder"},
+		},
 		Manga: []*mihonpb.BackupManga{
 			{Source: 4200, Url: "/already-here", Title: "Already here"},
 			{Source: 4200, Url: "/new-title", Title: "New title"},

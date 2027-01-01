@@ -117,6 +117,7 @@ func (h *BackupPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxMihonUploadBytes+(1<<20))
 	if err := r.ParseMultipartForm(64 << 20); err != nil {
 		http.Error(w, "invalid preview request", http.StatusBadRequest)
 		return
