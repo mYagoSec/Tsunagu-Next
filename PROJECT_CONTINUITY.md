@@ -33,3 +33,20 @@ Consultar sempre a documentação central no Moku-Next antes de alterar o backen
 - Não aplicar migrations em banco real nem alterar AppData, instalação normal ou backups do usuário.
 
 A documentação central e o registro cronológico permanecem em Moku-Next, branch work/windows-desktop.
+
+## Correções pós-primeira validação Windows — 01/01/2027
+
+A primeira validação integrada do backend foi feita por engano no runner Windows, usando `go test ./...`. O log identificou:
+- um teste novo do importador tentando converter `added_at` via `strftime('%s', ...)`; a asserção agora lê o campo como `sql.NullTime` e compara `UnixMilli`, exercitando a data real sem depender do parser de texto do SQLite;
+- dois testes preexistentes dependentes do sistema operacional: configuração que assume caminhos Unix e teste de encerramento de processo que usa sinal POSIX. São esperados no runner Linux do CI normal; não são apropriados como gate da etapa de empacotamento Windows;
+- os comandos `go build ./...` e `go vet ./...` passaram antes do início dos testes.
+  
+Correções adicionais commitadas em `4dcacc6be569beccda455225e92c127353739d60`:
+- a importação só habilita uma extensão desabilitada se ela estiver instalada; não muda `enabled` em uma extensão conhecida mas sem binário instalado;
+- novo teste confirma que a importação conserva o estado de instalação/habilitação da extensão não instalada;
+- triggers `mihon_source_relink_after_delete` e `mihon_source_relink_after_source_id_change` reassociam apenas MediaSources sem package provenance quando o Source ID anteriormente ambíguo passa a ser único;
+- teste amplia o caso de Source ID duplicado: preserva sem associação enquanto ambíguo e associa à única extensão restante depois que o conflito desaparece.
+
+O workflow Windows do Moku foi reestruturado para ter um job Ubuntu obrigatório que fixa o SHA de `work/windows-desktop`, executa `go build ./...`, `go vet ./...`, `go test ./...` e as seis cross-compilações. O job Windows depende desse output de SHA, faz checkout do mesmo commit e compila o executável Windows usado no Setup. Os testes Gradle continuam no job de construção Windows antes da embalagem. Não confundir essa validação local do workflow com um run remoto do Tsunagu Actions, que segue sem aparecer pela API.
+
+O Setup falho da rodada anterior não foi entregue. Ainda não há artefato apto para teste manual.
