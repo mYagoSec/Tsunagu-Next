@@ -247,11 +247,12 @@ func TestPreviewImportReconcilesEntriesWithoutMutatingDatabase(t *testing.T) {
 			{Source: 7770, Url: "/ambiguous-title", Title: "Ambiguous title"},
 			{Source: 0, Url: "/not-a-local-source", Title: "Invalid local title"},
 			{Source: 4200, Url: "/new-title", Title: "Duplicate new title"},
+			nil,
 		},
 	}
 	preview, err := backup.PreviewImport(ctx, conn, b)
 	if err != nil { t.Fatal(err) }
-	if preview.TotalEntries != 6 || preview.ExistingEntries != 1 || preview.NewEntries != 2 ||
+	if preview.TotalEntries != 7 || preview.InvalidEntries != 1 || preview.ExistingEntries != 1 || preview.NewEntries != 2 ||
 		preview.ConflictEntries != 1 || preview.UnassociableEntries != 1 ||
 		preview.SourceResolvedEntries != 2 || preview.SourceUnavailableEntries != 1 ||
 		preview.SourceAmbiguousEntries != 1 || preview.CategoriesToCreate != 1 {
@@ -268,6 +269,9 @@ func TestPreviewImportReconcilesEntriesWithoutMutatingDatabase(t *testing.T) {
 	}
 	if preview.Items[5].Status != "conflict" {
 		t.Fatalf("duplicate in-file identity status = %+v", preview.Items[5])
+	}
+	if preview.Items[6].Status != "invalid" || preview.Items[6].SourceStatus != "" {
+		t.Fatalf("empty backup entry status = %+v", preview.Items[6])
 	}
 
 	var afterMedia, afterFolders int

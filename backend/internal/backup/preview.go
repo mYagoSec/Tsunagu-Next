@@ -63,7 +63,7 @@ func PreviewImport(ctx context.Context, db *sql.DB, b *mihonpb.Backup) (ImportPr
 		if category == nil {
 			continue
 		}
-		name := strings.TrimSpace(category.Name)
+		name := category.Name
 		if _, seen := seenCategories[name]; seen {
 			continue
 		}
