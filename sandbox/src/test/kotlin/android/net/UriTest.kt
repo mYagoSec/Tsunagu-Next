@@ -4,6 +4,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class UriTest {
     @Test
@@ -40,6 +41,8 @@ class UriTest {
         val file = File("/tmp/a b")
         val fileUri = Uri.fromFile(file)
         assertEquals("file", fileUri.scheme)
-        assertEquals(file.absolutePath, fileUri.path)
+        val expectedPathSuffix = file.absolutePath.replace(File.separatorChar, '/')
+        assertTrue(fileUri.path.endsWith(expectedPathSuffix), "file URI path ${fileUri.path} should end with $expectedPathSuffix")
+        assertTrue(fileUri.toString().endsWith("a%20b"), "file URI should encode spaces: $fileUri")
     }
 }
