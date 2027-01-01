@@ -13,9 +13,95 @@ import (
 	"tsunagu/backend/internal/backup/mihonpb"
 	tdb "tsunagu/backend/internal/db"
 	"tsunagu/backend/internal/db/sqlcgen"
+	"tsunagu/backend/internal/titles"
 )
 
 // A dropped request must not leave titles half imported.
+
+// Local backup metadata is source-specific and must not erase provider enrichment.
+func TestImportLocalEntryPreservesProviderEnrichment(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "local-provider.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+
+	const externalID = "local:manga/local-work"
+	const providerDescription = "Provider-enriched local synopsis"
+	const backupDescription = "Description from the Mihon local-source backup"
+	media, err := q.CreateLocalMedia(ctx, sqlcgen.CreateLocalMediaParams{
+		ExternalID: externalID, ContentType: "manga", Title: "Original local title",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := titles.EnsureLocalSource(ctx, q, media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := titles.SetProviderOrder(ctx, q, []string{"anilist"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertMetadataRecord(ctx, sqlcgen.UpsertMetadataRecordParams{
+		MediaID: media.ID, Provider: "anilist",
+		Description: sql.NullString{String: providerDescription, Valid: true},
+		Authors: sql.NullString{String: "Provider Author", Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []sqlcgen.AddMetadataTagParams{
+		{Name: "Drama", Role: titles.RoleGenre, Weight: 100},
+		{Name: "Food", Role: titles.RoleTag, Weight: 90},
+	} {
+		tag.MediaID, tag.Provider = media.ID, "anilist"
+		if err := q.AddMetadataTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := titles.Resolve(ctx, q, media.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &mihonpb.Backup{Manga: []*mihonpb.BackupManga{{
+		Source: 0, Url: externalID, Title: "Restored local title",
+		Description: &backupDescription, Genre: []string{"Adventure"},
+	}}}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.MangaImported != 1 || res.MangaSkipped != 0 {
+		t.Fatalf("local import result = %+v", res)
+	}
+
+	var sharedDescription, sourceDescription string
+	if err := conn.QueryRow(`SELECT description FROM media WHERE id = ?`, media.ID).Scan(&sharedDescription); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(`SELECT description FROM media_sources WHERE id = ?`, source.ID).Scan(&sourceDescription); err != nil {
+		t.Fatal(err)
+	}
+	if sharedDescription != providerDescription || sourceDescription != backupDescription {
+		t.Fatalf("description provenance lost: shared=%q source=%q", sharedDescription, sourceDescription)
+	}
+	var tags int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags WHERE media_id = ?`, media.ID).Scan(&tags); err != nil {
+		t.Fatal(err)
+	}
+	if tags != 1 {
+		t.Fatalf("provider tags were overwritten by local backup: %d", tags)
+	}
+	var genres int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_genres WHERE media_id = ?`, media.ID).Scan(&genres); err != nil {
+		t.Fatal(err)
+	}
+	if genres != 2 {
+		t.Fatalf("source and provider genres were not combined: %d", genres)
+	}
+}
+
 func TestImportDBInBatches(t *testing.T) {
 	ctx := context.Background()
 	conn, err := tdb.Open(filepath.Join(t.TempDir(), "test.db"))
@@ -189,11 +275,35 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	if err := conn.QueryRow(`SELECT duration_ms FROM reading_sessions WHERE media_id = ?`, mediaID).Scan(&duration); err != nil { t.Fatal(err) }
 	if duration != 60000 { t.Fatalf("history duration = %d, want 60000", duration) }
 
-	// Provider-enriched media.description and a changed library date are preserved
-	// independently of the source-specific description stored on MediaSource.
-	if _, err := conn.Exec(`UPDATE media SET
-		added_at = ?, description = 'Provider-enriched synopsis' WHERE id = ?`,
+	// A user-adjusted library date remains stable while metadata-provider data
+	// is preserved separately from the source-specific backup description.
+	if _, err := conn.Exec(`UPDATE media SET added_at = ? WHERE id = ?`,
 		time.UnixMilli(dateAdded+86400000), mediaID); err != nil { t.Fatal(err) }
+	// Simulate an inherited AniList record and tags. Reimporting a source backup
+	// must resolve from provider records first, then keep the backup's source genres.
+	if err := titles.SetProviderOrder(ctx, q, []string{"anilist"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertMetadataRecord(ctx, sqlcgen.UpsertMetadataRecordParams{
+		MediaID: mediaID,
+		Provider: "anilist",
+		Description: sql.NullString{String: "Provider-enriched synopsis", Valid: true},
+		Authors: sql.NullString{String: "Provider Author", Valid: true},
+		Artists: sql.NullString{String: "Provider Artist", Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []sqlcgen.AddMetadataTagParams{
+		{Name: "Drama", Role: titles.RoleGenre, Weight: 100},
+		{Name: "Food", Role: titles.RoleTag, Weight: 90},
+	} {
+		tag.MediaID, tag.Provider = mediaID, "anilist"
+		if err := q.AddMetadataTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+
 	reimport, err := backup.ImportDB(ctx, conn, b)
 	if err != nil || reimport.MangaImported != 1 || reimport.MangaSkipped != 0 {
 		t.Fatalf("reimport without extension = %+v, %v", reimport, err)
@@ -213,6 +323,24 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	if err := conn.QueryRow(`SELECT description FROM media WHERE id = ?`, mediaID).Scan(&providerDescription); err != nil { t.Fatal(err) }
 	if providerDescription != "Provider-enriched synopsis" {
 		t.Fatalf("reimport replaced provider-enriched media description: %q", providerDescription)
+	}
+	var providerAuthor, providerArtist string
+	if err := conn.QueryRow(`SELECT author, artist FROM media WHERE id = ?`, mediaID).
+		Scan(&providerAuthor, &providerArtist); err != nil {
+		t.Fatal(err)
+	}
+	if providerAuthor != "Provider Author" || providerArtist != "Provider Artist" {
+		t.Fatalf("provider-enriched people were replaced: author=%q artist=%q", providerAuthor, providerArtist)
+	}
+	var genreCount, tagCount int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_genres WHERE media_id = ?`, mediaID).Scan(&genreCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags WHERE media_id = ?`, mediaID).Scan(&tagCount); err != nil {
+		t.Fatal(err)
+	}
+	if genreCount != 3 || tagCount != 1 {
+		t.Fatalf("provider and source genres/tags were not merged: genres=%d tags=%d", genreCount, tagCount)
 	}
 	var preservedSourceDescription string
 	if err := conn.QueryRow(`SELECT description FROM media_sources WHERE media_id = ?`, mediaID).Scan(&preservedSourceDescription); err != nil { t.Fatal(err) }

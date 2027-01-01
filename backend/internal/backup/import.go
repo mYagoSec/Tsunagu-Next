@@ -205,6 +205,31 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 		if err != nil {
 			return err
 		}
+		source, err = q.UpdateMediaSourceListing(ctx, sqlcgen.UpdateMediaSourceListingParams{
+			ExtensionName: "Local",
+			Title:         bm.Title,
+			CoverUrl:      nullString(deref(bm.ThumbnailUrl)),
+			Description:   nullString(deref(bm.Description)),
+			Status:        nullString(mangaStatusFromInt[bm.Status]),
+			Author:        nullString(deref(bm.Author)),
+			Artist:        nullString(deref(bm.Artist)),
+			ID:            source.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("update imported local source %q: %w", bm.Title, err)
+		}
+		if len(bm.Genre) > 0 {
+			if err := titles.SetSourceGenres(ctx, q, source.ID, bm.Genre); err != nil {
+				return err
+			}
+		}
+		if err := titles.Resolve(ctx, q, media.ID); err != nil {
+			return err
+		}
+		media, err = q.GetMedia(ctx, media.ID)
+		if err != nil {
+			return err
+		}
 	} else {
 		matches := lk.extBySourceID[bm.Source]
 		if len(matches) == 1 {
@@ -323,13 +348,8 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 			// Keep the title row's shared fields current, but leave its description untouched:
 			// source descriptions are stored per MediaSource and metadata-provider enrichment
 			// on media.description must not be overwritten by a Mihon backup.
-			media, err = q.UpdateMediaDetails(ctx, sqlcgen.UpdateMediaDetailsParams{
-				Title:     bm.Title,
-				CoverPath: nullString(deref(bm.ThumbnailUrl)),
-				Status:    nullString(mangaStatusFromInt[bm.Status]),
-				Author:    nullString(deref(bm.Author)),
-				Artist:    nullString(deref(bm.Artist)),
-				ID:        media.ID,
+			media, err = q.UpdateMediaBare(ctx, sqlcgen.UpdateMediaBareParams{
+				Title: bm.Title, CoverPath: nullString(deref(bm.ThumbnailUrl)), ID: media.ID,
 			})
 			if err != nil {
 				return err
@@ -346,6 +366,18 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 			})
 			if err != nil {
 				return fmt.Errorf("update preserved Mihon source %d/%s: %w", bm.Source, bm.Url, err)
+			}
+			if len(bm.Genre) > 0 {
+				if err := titles.SetSourceGenres(ctx, q, source.ID, bm.Genre); err != nil {
+					return err
+				}
+			}
+			if err := titles.Resolve(ctx, q, media.ID); err != nil {
+				return err
+			}
+			media, err = q.GetMedia(ctx, media.ID)
+			if err != nil {
+				return err
 			}
 			if len(matches) > 1 {
 				res.Warnings = append(res.Warnings, fmt.Sprintf(
@@ -370,25 +402,6 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 			ID:        media.ID,
 		}); err != nil {
 			return err
-		}
-	}
-
-	if len(bm.Genre) > 0 {
-		if err := q.ClearGenresForMedia(ctx, media.ID); err != nil {
-			return err
-		}
-		for _, rawGenre := range bm.Genre {
-			genreName := strings.TrimSpace(rawGenre)
-			if genreName == "" {
-				continue
-			}
-			genre, err := q.CreateGenre(ctx, genreName)
-			if err != nil {
-				return err
-			}
-			if err := q.AddGenreToMedia(ctx, sqlcgen.AddGenreToMediaParams{MediaID: media.ID, GenreID: genre.ID}); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -539,26 +552,7 @@ func upsertLocalMedia(ctx context.Context, q *sqlcgen.Queries, contentType strin
 	if err != nil {
 		return sqlcgen.Medium{}, err
 	}
-	updated, err := q.UpdateMediaDetails(ctx, sqlcgen.UpdateMediaDetailsParams{
-		Title: bm.Title, CoverPath: nullString(deref(bm.ThumbnailUrl)),
-		Status: nullString(mangaStatusFromInt[bm.Status]),
-		Author: nullString(deref(bm.Author)), Artist: nullString(deref(bm.Artist)), ID: existing.ID,
+	return q.UpdateMediaBare(ctx, sqlcgen.UpdateMediaBareParams{
+		Title: bm.Title, CoverPath: nullString(deref(bm.ThumbnailUrl)), ID: existing.ID,
 	})
-	if err != nil {
-		return sqlcgen.Medium{}, err
-	}
-	if description := deref(bm.Description); description != "" {
-		if err := q.SetResolvedDetails(ctx, sqlcgen.SetResolvedDetailsParams{
-			Description: nullString(description),
-			Status:      updated.Status,
-			Author:      updated.Author,
-			Artist:      updated.Artist,
-			StartYear:   updated.StartYear,
-			ID:          updated.ID,
-		}); err != nil {
-			return sqlcgen.Medium{}, err
-		}
-		return q.GetMedia(ctx, updated.ID)
-	}
-	return updated, nil
 }
