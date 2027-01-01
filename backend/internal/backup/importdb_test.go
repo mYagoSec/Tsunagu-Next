@@ -16,8 +16,6 @@ import (
 	"tsunagu/backend/internal/titles"
 )
 
-// A dropped request must not leave titles half imported.
-
 // Local backup metadata is source-specific and must not erase provider enrichment.
 func TestImportLocalEntryPreservesProviderEnrichment(t *testing.T) {
 	ctx := context.Background()
@@ -76,32 +74,34 @@ func TestImportLocalEntryPreservesProviderEnrichment(t *testing.T) {
 		t.Fatalf("local import result = %+v", res)
 	}
 
-	var sharedDescription, sourceDescription string
-	if err := conn.QueryRow(`SELECT description FROM media WHERE id = ?`, media.ID).Scan(&sharedDescription); err != nil {
+	var sharedDescription, sourceDescription, providerAuthor string
+	if err := conn.QueryRow(`SELECT description, author FROM media WHERE id = ?`, media.ID).
+		Scan(&sharedDescription, &providerAuthor); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.QueryRow(`SELECT description FROM media_sources WHERE id = ?`, source.ID).Scan(&sourceDescription); err != nil {
 		t.Fatal(err)
 	}
-	if sharedDescription != providerDescription || sourceDescription != backupDescription {
-		t.Fatalf("description provenance lost: shared=%q source=%q", sharedDescription, sourceDescription)
+	if sharedDescription != providerDescription || sourceDescription != backupDescription ||
+		providerAuthor != "Provider Author" {
+		t.Fatalf("local provider/source metadata lost: shared=%q source=%q author=%q",
+			sharedDescription, sourceDescription, providerAuthor)
 	}
-	var tags int
-	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags WHERE media_id = ?`, media.ID).Scan(&tags); err != nil {
+	var tags, genres int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags mt JOIN tags t ON t.id = mt.tag_id
+		WHERE mt.media_id = ? AND t.name = 'Food'`, media.ID).Scan(&tags); err != nil {
 		t.Fatal(err)
 	}
-	if tags != 1 {
-		t.Fatalf("provider tags were overwritten by local backup: %d", tags)
-	}
-	var genres int
-	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_genres WHERE media_id = ?`, media.ID).Scan(&genres); err != nil {
+	if err := conn.QueryRow(`SELECT COUNT(DISTINCT g.name) FROM media_genres mg JOIN genres g ON g.id = mg.genre_id
+		WHERE mg.media_id = ? AND g.name IN ('Adventure', 'Drama')`, media.ID).Scan(&genres); err != nil {
 		t.Fatal(err)
 	}
-	if genres != 2 {
-		t.Fatalf("source and provider genres were not combined: %d", genres)
+	if tags != 1 || genres != 2 {
+		t.Fatalf("local provider and source genres/tags were not merged: genres=%d tags=%d", genres, tags)
 	}
 }
 
+// A dropped request must not leave titles half imported.
 func TestImportDBInBatches(t *testing.T) {
 	ctx := context.Background()
 	conn, err := tdb.Open(filepath.Join(t.TempDir(), "test.db"))
@@ -333,10 +333,14 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 		t.Fatalf("provider-enriched people were replaced: author=%q artist=%q", providerAuthor, providerArtist)
 	}
 	var genreCount, tagCount int
-	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_genres WHERE media_id = ?`, mediaID).Scan(&genreCount); err != nil {
+	if err := conn.QueryRow(`SELECT COUNT(DISTINCT g.name) FROM media_genres mg
+		JOIN genres g ON g.id = mg.genre_id
+		WHERE mg.media_id = ? AND g.name IN ('Action', 'Adventure', 'Drama')`, mediaID).Scan(&genreCount); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags WHERE media_id = ?`, mediaID).Scan(&tagCount); err != nil {
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags mt
+		JOIN tags t ON t.id = mt.tag_id
+		WHERE mt.media_id = ? AND t.name = 'Food'`, mediaID).Scan(&tagCount); err != nil {
 		t.Fatal(err)
 	}
 	if genreCount != 3 || tagCount != 1 {
