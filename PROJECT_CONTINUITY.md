@@ -72,3 +72,26 @@ Validation:
 - The Windows job uses the same SHA to build the native backend and sandbox; Gradle tests/build remain mandatory.
 - No final Setup is eligible until the new workflow run on the latest Tsunagu SHA succeeds. The prior run began before the provider-preservation and export commits and is stale.
 - No real database, Suwayomi backup, AppData or normal installation has been modified.
+
+
+## Export regression work committed — 01/01/2027
+
+Tsunagu-Next `work/windows-desktop` current HEAD: `4e7f7436ad3376e618152724eb640f8e8ad82a9c` (source-aware export code at parent `ea229080587964e9a968d66510c597fc638ed37e`).
+
+The exporter previously derived Mihon Source ID solely from `media.extension_id`. For a preserved entry whose extension was absent, this was NULL and the entry could be exported with Source ID 0, falsely identifying it as local. It now queries the active `MediaSource`, prefers the current extension Source ID, and falls back to `legacy_source_id`; when an extension source has neither, it fails explicitly rather than fabricating a local identity.
+
+The exporter also now:
+- exports `DateFetch` from the stored chapter fetch timestamp;
+- continues exporting `LastPageRead` (Moku 1-based to Mihon 0-based) and `BackupHistory` (timestamps and duration), which were already supported in the previous exporter;
+- emits the active Source's title, ExternalID, cover URL, description, status, author, artist and source-specific genres, without flattening provider-enriched shared metadata from AniList/MangaBaka into the Mihon Source fields.
+
+SQL/SQLC additions:
+- `ListMediaSourcesForBackup`: batched active Source provenance and source-specific fields, including legacy Source ID.
+- `ListSourceGenresByIDs`: batched source-specific genres.
+- `ListChapterFetchDatesByIDs`: chapter fetch timestamps.
+
+The regression test `TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns` performs export while the extension remains absent and checks Source ID/name, source-specific metadata/genders, read/bookmark, page, fetch date and history. Provider-preservation tests separately verify that imported source metadata does not overwrite provider description/author/artist/tags/genres.
+
+The latest Moku Setup run `53150971603` resolves Tsunagu branch HEAD and validates it with Nix Go build/vet/test + six cross-compiles on Ubuntu before Windows backend and Gradle packaging. It had passed source checkout and Nix/cache setup and was inside the Go test step at last status check. Do not report validation success until that job and downstream Windows/Gradle/Setup gates complete.
+
+A real .tachibk export/import comparison using a disposable Suwayomi backup remains required. Do not alter the user's original Suwayomi installation or backup.
