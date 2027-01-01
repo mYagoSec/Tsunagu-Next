@@ -9,6 +9,7 @@ on:
       - 'proto/**'
       - 'flake.nix'
       - 'flake.lock'
+      - '.github/workflows/ci.yml'
   pull_request:
     paths:
       - 'backend/**'
@@ -16,6 +17,7 @@ on:
       - 'proto/**'
       - 'flake.nix'
       - 'flake.lock'
+      - '.github/workflows/ci.yml'
 
 jobs:
   backend:
