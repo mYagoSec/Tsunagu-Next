@@ -95,3 +95,11 @@ The regression test `TestImportPreservesUnavailableMihonEntryAndReattachesWhenSo
 The latest Moku Setup run `53150971603` resolves Tsunagu branch HEAD and validates it with Nix Go build/vet/test + six cross-compiles on Ubuntu before Windows backend and Gradle packaging. It had passed source checkout and Nix/cache setup and was inside the Go test step at last status check. Do not report validation success until that job and downstream Windows/Gradle/Setup gates complete.
 
 A real .tachibk export/import comparison using a disposable Suwayomi backup remains required. Do not alter the user's original Suwayomi installation or backup.
+
+
+### Atualização após go vet — 01/01/2027
+
+- O job Linux/Nix da execução Moku Setup `53151850065` compilou o backend Go com sucesso, mas `go vet ./...` detectou um único erro no novo teste local: `backupDescription` estava declarado como constante e depois era usado por endereço no campo `Description: &backupDescription`.
+- Corrigido em Tsunagu-Next commit `0efb392aed4aee53a69014d6be85f557c45197e6`: `backupDescription` agora é variável local endereçável. A alteração é apenas no fixture/teste; o comportamento de produção não foi alterado.
+- `go test ./...` e as seis cross-compilações não foram executados na tentativa 53151850065 porque o gate vet falhou. O Setup foi bloqueado corretamente e não produziu artefato.
+- Próxima rodada do Moku deve resolver e validar o branch após este commit; não considerar o SHA anterior verde.
