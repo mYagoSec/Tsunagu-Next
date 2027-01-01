@@ -255,16 +255,17 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 			missingExtension, lastRemoved, retainedSourceID)
 	}
 	returnedAgain := mustCreateExtension(t, q, "com.example.returned.again", sourceID)
+	var secondExtensionID sql.NullInt64
 	if err := conn.QueryRow(`SELECT extension_id, package_name, legacy_source_id, extension_removed_at
 		FROM media_sources WHERE media_id = ?`, mediaID).
-		Scan(&relinkedExtensionID, &relinkedPackage, &relinkedLegacyID, &removed); err != nil {
+		Scan(&secondExtensionID, &relinkedPackage, &relinkedLegacyID, &removed); err != nil {
 		t.Fatal(err)
 	}
-	if !relinkedExtensionID.Valid || relinkedExtensionID.Int64 != returnedAgain.ID ||
+	if !secondExtensionID.Valid || secondExtensionID.Int64 != returnedAgain.ID ||
 		relinkedPackage != returnedAgain.PackageName || !relinkedLegacyID.Valid ||
 		relinkedLegacyID.Int64 != sourceID || removed.Valid {
 		t.Fatalf("second return did not relink: extension=%+v package=%q legacy=%+v removed=%+v",
-			relinkedExtensionID, relinkedPackage, relinkedLegacyID, removed)
+			secondExtensionID, relinkedPackage, relinkedLegacyID, removed)
 	}
 }
 
