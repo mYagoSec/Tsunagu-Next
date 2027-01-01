@@ -236,7 +236,7 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	if title != "Unavailable PT-BR entry" || coverValue.String != cover ||
 		descriptionValue.Valid || authorValue.String != author ||
 		artistValue.String != artist || !addedAt.Valid || addedAt.Time.UnixMilli() != dateAdded {
-		t.Fatalf("restored media fields = %q, %+v, %+v, %+v, %+v, %d", title, coverValue, descriptionValue, authorValue, artistValue, addedAt)
+		t.Fatalf("restored media fields = %q, %+v, %+v, %+v, %+v, %+v", title, coverValue, descriptionValue, authorValue, artistValue, addedAt)
 	}
 	var legacyID sql.NullInt64
 	var packageName, sourceName string
