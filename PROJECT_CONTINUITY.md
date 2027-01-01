@@ -50,3 +50,25 @@ Correções adicionais commitadas em `4dcacc6be569beccda455225e92c127353739d60`:
 O workflow Windows do Moku foi reestruturado para ter um job Ubuntu obrigatório que fixa o SHA de `work/windows-desktop`, executa `go build ./...`, `go vet ./...`, `go test ./...` e as seis cross-compilações. O job Windows depende desse output de SHA, faz checkout do mesmo commit e compila o executável Windows usado no Setup. Os testes Gradle continuam no job de construção Windows antes da embalagem. Não confundir essa validação local do workflow com um run remoto do Tsunagu Actions, que segue sem aparecer pela API.
 
 O Setup falho da rodada anterior não foi entregue. Ainda não há artefato apto para teste manual.
+
+
+## Import/export .tachibk round-trip update — 01/01/2027
+
+**Current Tsunagu-Next HEAD:** `ea229080587964e9a968d66510c597fc638ed37e`.
+
+The importer and exporter now have source-aware preservation:
+- Import preserves media with missing extension binaries in a MediaSource row carrying `legacy_source_id`, without installing/downloading an extension or changing an uninstalled extension's enabled state.
+- Ambiguous numeric Source IDs remain unassigned. When a conflict later disappears, triggers reattach only the unique matching source without package provenance; repeated uninstall/reinstall preserves the historical Source ID.
+- Imported source descriptions, status, author/artist and genres are stored in MediaSource and resolved through the existing provider-first metadata resolver. This preserves provider enrichment (e.g. AniList/MangaBaka descriptions, people, genres/tags) rather than overwriting shared metadata. The same rule now applies to local-source imports.
+- Export selects the active MediaSource identity, not `media.extension_id`. For an unavailable extension with no current extension_id, it uses its retained `legacy_source_id`; it fails closed if neither a current nor legacy Source ID exists rather than exporting as Local/Source ID 0.
+- Export serializes the active Source's ExternalID, title, cover, description, status, authors, artists and source-specific genres, preventing provider-enriched shared metadata from being flattened into the source-specific Mihon fields.
+- Export now includes `DateFetch` from `chapters.date_fetched_at`. `LastPageRead` (Mihon 0-based) and `BackupHistory` timestamps/durations were already exported by the baseline; the documentation has been corrected accordingly.
+- Fixture round-trip regression now checks source ID/name, source-specific fields, source genres, read/bookmark, LastPageRead, DateFetch and History while the extension is absent. A real Suwayomi backup comparison is still required before marking migration fully accepted.
+
+**New query/SQLC files:** `backend/internal/db/queries/mihon_import.sql` and `backend/internal/db/sqlcgen/mihon_import.sql.go` expose batched MediaSource provenance/metadata, source-specific genres and chapter fetch dates for export.
+
+Validation:
+- Full Go build/vet/tests and six target cross-compilations must run in the mandatory Ubuntu/Nix prerequisite job of Moku's Setup workflow, pinned to this exact branch SHA.
+- The Windows job uses the same SHA to build the native backend and sandbox; Gradle tests/build remain mandatory.
+- No final Setup is eligible until the new workflow run on the latest Tsunagu SHA succeeds. The prior run began before the provider-preservation and export commits and is stale.
+- No real database, Suwayomi backup, AppData or normal installation has been modified.
