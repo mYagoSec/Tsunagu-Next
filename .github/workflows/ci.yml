@@ -3,21 +3,7 @@ name: ci
 on:
   push:
     branches: [main, work/windows-desktop]
-    paths:
-      - 'backend/**'
-      - 'sandbox/**'
-      - 'proto/**'
-      - 'flake.nix'
-      - 'flake.lock'
-      - '.github/workflows/ci.yml'
   pull_request:
-    paths:
-      - 'backend/**'
-      - 'sandbox/**'
-      - 'proto/**'
-      - 'flake.nix'
-      - 'flake.lock'
-      - '.github/workflows/ci.yml'
 
 jobs:
   backend:
