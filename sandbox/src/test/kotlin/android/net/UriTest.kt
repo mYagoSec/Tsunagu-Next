@@ -37,6 +37,9 @@ class UriTest {
             .appendQueryParameter("q", "one piece")
             .toString()
         assertEquals("https://example.com/api/search?q=one%20piece", built)
-        assertEquals("file:///tmp/a%20b", Uri.fromFile(File("/tmp/a b")).toString())
+        val file = File("/tmp/a b")
+        val fileUri = Uri.fromFile(file)
+        assertEquals("file", fileUri.scheme)
+        assertEquals(file.absolutePath, fileUri.path)
     }
 }

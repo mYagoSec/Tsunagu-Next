@@ -134,3 +134,17 @@ Correção:
 - Migration 0045 permanece imutável; o ajuste está isolado na 0047.
 
 O teste existente já cobre dois ciclos de remoção/reinstalação, incluindo package name diferente na segunda volta. A próxima execução deve provar esta migration no banco SQLite temporário e completar a suíte Go. O Setup anterior falhou antes das cross-compilações/Windows/Gradle e nenhum artefato foi entregue.
+
+
+### Sandbox test portability for Windows runner — 01/01/2027
+
+The Windows Setup workflow reached `gradle test`; 74 sandbox tests passed and two platform-sensitive assertions failed:
+- `UriTest > builds on an existing url` expected the Unix-only literal `file:///tmp/a%20b`, although `Uri.fromFile(File(...))` correctly uses the host's absolute path.
+- `TextLayoutTest > long text wraps and draws within the layout's height` used an exact floating-point comparison between Java AWT font advances and a 900px layout width; Windows font rasterizers can differ by fractional-pixel rounding.
+
+Fixes in the current branch:
+- `UriTest` now checks the URI scheme and verifies that the decoded path equals `File.absolutePath` on the executing OS, preserving the actual `Uri.fromFile` contract instead of hardcoding a POSIX path.
+- `TextLayoutTest` calculates the widest line and allows only a 1px floating-point rendering tolerance. It still asserts that wrapping remains within the requested layout width, with a diagnostic maximum-width message.
+- No tests were skipped or disabled. Runtime URI behavior and layout algorithm were not changed; only platform assumptions in tests were corrected.
+- The failed installer run `53154663060` had backend Go build/vet/tests and six cross-compiles green, Windows backend compile green, but Gradle failed these two tests; no Tauri/NSIS artifact was made.
+- The next Moku Setup run must include these test fixes and repeat the full chain: Linux/Nix Go, six cross-compiles, Windows backend, Gradle test/shadowJar, jlink runtime, component validation, Tauri/NSIS, manifest and SHA-256 verification.

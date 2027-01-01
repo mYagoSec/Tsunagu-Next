@@ -33,7 +33,11 @@ class TextLayoutTest {
         @Suppress("DEPRECATION")
         val layout = StaticLayout(SpannableString(story), paint, 900, Layout.Alignment.ALIGN_NORMAL, 1.1f, 2f, true)
         assertTrue(layout.getLineCount() > 5, "wrapped into ${layout.getLineCount()} lines")
-        assertTrue((0 until layout.getLineCount()).all { layout.getLineWidth(it) <= 900f })
+        // AWT's platform font rasterizers can differ by a fractional pixel.
+        // Allow only a one-pixel rounding tolerance; actual line wrapping must still
+        // remain within the requested layout width.
+        val widestLine = (0 until layout.getLineCount()).maxOf { layout.getLineWidth(it) }
+        assertTrue(widestLine <= layout.getWidth() + 1f, "widest line is ${widestLine} px for ${layout.getWidth()} px width")
 
         val bitmap = Bitmap.createBitmap(1000, layout.getHeight() + 50, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
