@@ -141,6 +141,7 @@ func (h *BackupPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 
 	var decodedBackup *mihonpb.Backup
+	var err error
 	if name := strings.TrimSpace(r.FormValue("name")); name != "" {
 		if filepath.Base(name) != name || strings.ContainsAny(name, "/\\") ||
 			!strings.HasSuffix(strings.ToLower(name), ".tachibk") {
