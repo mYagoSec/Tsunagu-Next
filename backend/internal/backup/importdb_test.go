@@ -355,16 +355,17 @@ func TestImportPreservesKnownButUninstalledExtension(t *testing.T) {
 
 	var packageName string
 	var extensionID sql.NullInt64
-	var installed bool
-	if err := conn.QueryRow(`SELECT s.package_name, s.extension_id, e.installed
+	var installed, enabled bool
+	if err := conn.QueryRow(`SELECT s.package_name, s.extension_id, e.installed, e.enabled
 		FROM media_sources s JOIN extensions e ON e.id = s.extension_id
 		WHERE s.external_id = '/known/uninstalled'`).
-		Scan(&packageName, &extensionID, &installed); err != nil {
+		Scan(&packageName, &extensionID, &installed, &enabled); err != nil {
 		t.Fatal(err)
 	}
-	if packageName != ext.PackageName || !extensionID.Valid || extensionID.Int64 != ext.ID || installed {
-		t.Fatalf("known uninstalled source identity = package:%q ext:%+v installed:%v",
-			packageName, extensionID, installed)
+	if packageName != ext.PackageName || !extensionID.Valid || extensionID.Int64 != ext.ID ||
+		installed || enabled != ext.Enabled {
+		t.Fatalf("known uninstalled source identity = package:%q ext:%+v installed:%v enabled:%v (before %v)",
+			packageName, extensionID, installed, enabled, ext.Enabled)
 	}
 }
 

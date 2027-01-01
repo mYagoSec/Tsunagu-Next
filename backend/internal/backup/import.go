@@ -211,7 +211,10 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 			ext := matches[0]
 			// Preserve the behavior of the approved importer: reading from a known
 			// disabled source enables it, but never installs or downloads its binary.
-			if !ext.Enabled {
+			// A disabled but installed source may be enabled for the import, matching
+			// the approved Mihon restore behavior. Never enable an extension that is
+			// present only as catalog metadata and has no installed binary.
+			if ext.Installed && !ext.Enabled {
 				if err := q.EnableExtension(ctx, ext.ID); err != nil {
 					return err
 				}

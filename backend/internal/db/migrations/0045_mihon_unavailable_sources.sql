@@ -94,3 +94,70 @@ BEGIN
             AND existing.external_id = media_sources.external_id
       );
 END;
+
+-- If an ID was ambiguous and later becomes unique, safely attach only unassigned
+-- Mihon rows when one extension remains. Package-linked rows retain their stronger identity.
+CREATE TRIGGER mihon_source_relink_after_delete
+AFTER DELETE ON extensions
+WHEN OLD.source_id != 0
+ AND (SELECT COUNT(*) FROM extensions WHERE source_id = OLD.source_id) = 1
+BEGIN
+    UPDATE media_sources
+    SET extension_id = (
+            SELECT id FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+        ),
+        extension_name = (
+            SELECT name FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+        ),
+        package_name = (
+            SELECT package_name FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+        ),
+        extension_removed_at = NULL
+    WHERE kind = 'extension'
+      AND extension_id IS NULL
+      AND package_name = ''
+      AND legacy_source_id = OLD.source_id
+      AND NOT EXISTS (
+          SELECT 1
+          FROM media_sources existing
+          WHERE existing.id != media_sources.id
+            AND existing.kind = 'extension'
+            AND existing.package_name = (
+                SELECT package_name FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+            )
+            AND existing.external_id = media_sources.external_id
+      );
+END;
+
+CREATE TRIGGER mihon_source_relink_after_source_id_change
+AFTER UPDATE OF source_id ON extensions
+WHEN OLD.source_id != 0
+ AND OLD.source_id IS NOT NEW.source_id
+ AND (SELECT COUNT(*) FROM extensions WHERE source_id = OLD.source_id) = 1
+BEGIN
+    UPDATE media_sources
+    SET extension_id = (
+            SELECT id FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+        ),
+        extension_name = (
+            SELECT name FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+        ),
+        package_name = (
+            SELECT package_name FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+        ),
+        extension_removed_at = NULL
+    WHERE kind = 'extension'
+      AND extension_id IS NULL
+      AND package_name = ''
+      AND legacy_source_id = OLD.source_id
+      AND NOT EXISTS (
+          SELECT 1
+          FROM media_sources existing
+          WHERE existing.id != media_sources.id
+            AND existing.kind = 'extension'
+            AND existing.package_name = (
+                SELECT package_name FROM extensions WHERE source_id = OLD.source_id LIMIT 1
+            )
+            AND existing.external_id = media_sources.external_id
+      );
+END;
