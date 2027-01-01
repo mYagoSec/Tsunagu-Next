@@ -352,6 +352,42 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 		t.Fatalf("reimport lost source-specific backup description: %q", preservedSourceDescription)
 	}
 
+	// Exporting again must retain the unavailable Mihon Source ID, fetched dates,
+	// 0-based page, bookmark/read state and history instead of converting to Local.
+	exported, err := backup.Export(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(exported.Manga) != 1 || exported.Manga[0].Source != sourceID {
+		t.Fatalf("exported source identity = %+v, want Source ID %d", exported.Manga, sourceID)
+	}
+	foundSource := false
+	for _, exportedSource := range exported.Sources {
+		if exportedSource.SourceId == sourceID && exportedSource.Name == "XComic PT-BR" {
+			foundSource = true
+		}
+	}
+	if !foundSource {
+		t.Fatalf("export omitted unavailable source identity: %+v", exported.Sources)
+	}
+	exportedChapters := make(map[string]*mihonpb.BackupChapter)
+	for _, chapter := range exported.Manga[0].Chapters {
+		exportedChapters[chapter.Url] = chapter
+	}
+	exportedRead := exportedChapters["/legacy/work/1"]
+	exportedContinue := exportedChapters["/legacy/work/2"]
+	if exportedRead == nil || !exportedRead.Read || !exportedRead.Bookmark || exportedRead.DateFetch != dateFetched {
+		t.Fatalf("exported read/bookmarked chapter lost state: %+v", exportedRead)
+	}
+	if exportedContinue == nil || exportedContinue.LastPageRead != 4 || exportedContinue.DateFetch != dateFetched+1 {
+		t.Fatalf("exported in-progress chapter lost page/fetch date: %+v", exportedContinue)
+	}
+	if len(exported.Manga[0].History) != 1 ||
+		exported.Manga[0].History[0].LastRead != lastRead ||
+		exported.Manga[0].History[0].ReadDuration != 60000 {
+		t.Fatalf("exported chapter history was not preserved: %+v", exported.Manga[0].History)
+	}
+
 	// Installing the exact legacy Source ID reconnects the preserved source without moving
 	// chapters or progress. No title/name-based matching is involved.
 	returned := mustCreateExtension(t, q, "com.example.returned", sourceID)

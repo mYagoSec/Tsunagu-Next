@@ -42,3 +42,19 @@ UPDATE media SET added_at = ? WHERE id = ?;
 
 -- name: SetChapterFetchedAt :exec
 UPDATE chapters SET date_fetched_at = ? WHERE id = ?;
+
+-- Export source provenance for a faithful Mihon round-trip, including extensions
+-- that are currently absent but retain their numeric Mihon Source ID.
+-- name: ListMediaSourcesForBackup :many
+SELECT id, media_id, kind, extension_id, extension_name, package_name, external_id,
+       legacy_source_id, priority
+FROM media_sources
+WHERE media_id IN (sqlc.slice('media_ids'))
+ORDER BY media_id, priority, id;
+
+-- Mihon stores fetch timestamps separately from upload timestamps.
+-- name: ListChapterFetchDatesByIDs :many
+SELECT id, date_fetched_at
+FROM chapters
+WHERE id IN (sqlc.slice('chapter_ids'))
+  AND date_fetched_at IS NOT NULL;

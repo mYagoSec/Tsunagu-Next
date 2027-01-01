@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -64,11 +65,21 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 	}
 
 	mediaIDs := make([]int64, len(mediaList))
-	extIDSet := make(map[int64]struct{})
 	for i, m := range mediaList {
 		mediaIDs[i] = m.ID
-		if m.ExtensionID.Valid {
-			extIDSet[m.ExtensionID.Int64] = struct{}{}
+	}
+	// Use the active MediaSource, not media.extension_id: imported unavailable
+	// sources intentionally have no installed extension row but retain legacy_source_id.
+	sourceRows, err := q.ListMediaSourcesForBackup(ctx, mediaIDs)
+	if err != nil {
+		return nil, err
+	}
+	sourcesByMedia := make(map[int64][]sqlcgen.ListMediaSourcesForBackupRow, len(mediaList))
+	extIDSet := make(map[int64]struct{})
+	for _, source := range sourceRows {
+		sourcesByMedia[source.MediaID] = append(sourcesByMedia[source.MediaID], source)
+		if source.ExtensionID.Valid {
+			extIDSet[source.ExtensionID.Int64] = struct{}{}
 		}
 	}
 	extIDs := make([]int64, 0, len(extIDSet))
@@ -83,9 +94,6 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 	sourceIDSeen := make(map[int64]string)
 	for _, e := range extensions {
 		extByID[e.ID] = e
-		if e.SourceID != 0 {
-			sourceIDSeen[e.SourceID] = e.Name
-		}
 	}
 
 	folders, err := q.ListFolders(ctx)
@@ -142,13 +150,45 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 
 	backupManga := make([]*mihonpb.BackupManga, 0, len(mediaList))
 	for _, m := range mediaList {
+		mediaSources := sourcesByMedia[m.ID]
+		if len(mediaSources) == 0 {
+			return nil, fmt.Errorf("cannot export %q (media %d): no MediaSource identity exists", m.Title, m.ID)
+		}
+		activeSource := mediaSources[0]
 		var sourceID int64
-		if m.ExtensionID.Valid {
-			sourceID = extByID[m.ExtensionID.Int64].SourceID
+		sourceName := activeSource.ExtensionName
+		switch activeSource.Kind {
+		case "local":
+			sourceID = 0
+		case "extension":
+			if activeSource.ExtensionID.Valid {
+				if ext, ok := extByID[activeSource.ExtensionID.Int64]; ok && ext.SourceID != 0 {
+					sourceID = ext.SourceID
+					if ext.Name != "" {
+						sourceName = ext.Name
+					}
+				}
+			}
+			// An unavailable extension has no extension_id. Reuse the exact numeric
+			// Mihon Source ID retained at import; never silently convert it to Local (0).
+			if sourceID == 0 && activeSource.LegacySourceID.Valid && activeSource.LegacySourceID.Int64 != 0 {
+				sourceID = activeSource.LegacySourceID.Int64
+			}
+			if sourceID == 0 {
+				return nil, fmt.Errorf("cannot export %q (media %d, source %d): extension has no current or retained Mihon Source ID",
+					m.Title, m.ID, activeSource.ID)
+			}
+			if sourceName == "" {
+				sourceName = fmt.Sprintf("Unavailable source #%d", sourceID)
+			}
+			sourceIDSeen[sourceID] = sourceName
+		default:
+			return nil, fmt.Errorf("cannot export %q (media %d): unsupported MediaSource kind %q",
+				m.Title, m.ID, activeSource.Kind)
 		}
 
 		// A Mihon entry has one source; other sources' read state is mirrored onto it.
-		chapters, err := activeSourceChapters(ctx, q, m.ID)
+		chapters, err := q.ListChaptersBySource(ctx, activeSource.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -165,6 +205,18 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 		progressByChapter := make(map[int64]sqlcgen.ReadingProgress, len(progress))
 		for _, p := range progress {
 			progressByChapter[p.ChapterID] = p
+		}
+		var fetchRows []sqlcgen.ListChapterFetchDatesByIDsRow
+		if len(chapterIDs) > 0 {
+			if fetchRows, err = q.ListChapterFetchDatesByIDs(ctx, chapterIDs); err != nil {
+				return nil, err
+			}
+		}
+		fetchByChapter := make(map[int64]int64, len(fetchRows))
+		for _, fetched := range fetchRows {
+			if fetched.DateFetchedAt.Valid {
+				fetchByChapter[fetched.ID] = fetched.DateFetchedAt.Int64
+			}
 		}
 		var pages []sqlcgen.ReadingPage
 		if len(chapterIDs) > 0 {
@@ -186,6 +238,7 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 				ChapterNumber: float32(c.Number.Float64),
 				SourceOrder:   c.SourceOrder.Int64,
 				DateUpload:    c.UploadedAt.Int64 * 1000,
+				DateFetch:     fetchByChapter[c.ID],
 			}
 			if c.Scanlator != "" {
 				bc.Scanlator = &c.Scanlator
@@ -282,10 +335,3 @@ func Export(ctx context.Context, q *sqlcgen.Queries) (*mihonpb.Backup, error) {
 	}, nil
 }
 
-func activeSourceChapters(ctx context.Context, q *sqlcgen.Queries, mediaID int64) ([]sqlcgen.Chapter, error) {
-	sources, err := q.ListMediaSources(ctx, mediaID)
-	if err != nil || len(sources) == 0 {
-		return nil, err
-	}
-	return q.ListChaptersBySource(ctx, sources[0].ID)
-}

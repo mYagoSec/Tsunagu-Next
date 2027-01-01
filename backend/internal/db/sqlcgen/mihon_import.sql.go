@@ -8,6 +8,7 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -174,4 +175,105 @@ type UpdateImportedMediaDateAddedParams struct {
 func (q *Queries) UpdateImportedMediaDateAdded(ctx context.Context, arg UpdateImportedMediaDateAddedParams) error {
 	_, err := q.db.ExecContext(ctx, updateImportedMediaDateAdded, arg.DateAdded, arg.ID)
 	return err
+}
+
+const listMediaSourcesForBackup = `-- name: ListMediaSourcesForBackup :many
+SELECT id, media_id, kind, extension_id, extension_name, package_name, external_id,
+       legacy_source_id, priority
+FROM media_sources
+WHERE media_id IN (/*SLICE:media_ids*/?)
+ORDER BY media_id, priority, id
+`
+
+type ListMediaSourcesForBackupRow struct {
+	ID              int64         `json:"id"`
+	MediaID         int64         `json:"media_id"`
+	Kind            string        `json:"kind"`
+	ExtensionID     sql.NullInt64 `json:"extension_id"`
+	ExtensionName   string        `json:"extension_name"`
+	PackageName     string        `json:"package_name"`
+	ExternalID      string        `json:"external_id"`
+	LegacySourceID  sql.NullInt64 `json:"legacy_source_id"`
+	Priority        int64         `json:"priority"`
+}
+
+func (q *Queries) ListMediaSourcesForBackup(ctx context.Context, mediaIds []int64) ([]ListMediaSourcesForBackupRow, error) {
+	query := listMediaSourcesForBackup
+	var queryParams []interface{}
+	if len(mediaIds) > 0 {
+		for _, v := range mediaIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:media_ids*/?", strings.Repeat(",?", len(mediaIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:media_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMediaSourcesForBackupRow{}
+	for rows.Next() {
+		var i ListMediaSourcesForBackupRow
+		if err := rows.Scan(
+			&i.ID, &i.MediaID, &i.Kind, &i.ExtensionID, &i.ExtensionName,
+			&i.PackageName, &i.ExternalID, &i.LegacySourceID, &i.Priority,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChapterFetchDatesByIDs = `-- name: ListChapterFetchDatesByIDs :many
+SELECT id, date_fetched_at
+FROM chapters
+WHERE id IN (/*SLICE:chapter_ids*/?)
+  AND date_fetched_at IS NOT NULL
+`
+
+type ListChapterFetchDatesByIDsRow struct {
+	ID            int64         `json:"id"`
+	DateFetchedAt sql.NullInt64 `json:"date_fetched_at"`
+}
+
+func (q *Queries) ListChapterFetchDatesByIDs(ctx context.Context, chapterIds []int64) ([]ListChapterFetchDatesByIDsRow, error) {
+	query := listChapterFetchDatesByIDs
+	var queryParams []interface{}
+	if len(chapterIds) > 0 {
+		for _, v := range chapterIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:chapter_ids*/?", strings.Repeat(",?", len(chapterIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:chapter_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChapterFetchDatesByIDsRow{}
+	for rows.Next() {
+		var i ListChapterFetchDatesByIDsRow
+		if err := rows.Scan(&i.ID, &i.DateFetchedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
