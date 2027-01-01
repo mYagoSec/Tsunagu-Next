@@ -89,7 +89,7 @@ func TestImportLocalEntryPreservesProviderEnrichment(t *testing.T) {
 	}
 	var tags, genres int
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags mt JOIN tags t ON t.id = mt.tag_id
-		WHERE mt.media_id = ? AND t.name = 'Food'`, media.ID).Scan(&tags); err != nil {
+		WHERE mt.media_id = ? AND t.name = 'Cooking'`, media.ID).Scan(&tags); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.QueryRow(`SELECT COUNT(DISTINCT g.name) FROM media_genres mg JOIN genres g ON g.id = mg.genre_id
@@ -340,7 +340,7 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	}
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_tags mt
 		JOIN tags t ON t.id = mt.tag_id
-		WHERE mt.media_id = ? AND t.name = 'Food'`, mediaID).Scan(&tagCount); err != nil {
+		WHERE mt.media_id = ? AND t.name = 'Cooking'`, mediaID).Scan(&tagCount); err != nil {
 		t.Fatal(err)
 	}
 	if genreCount != 3 || tagCount != 1 {
