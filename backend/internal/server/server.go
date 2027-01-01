@@ -440,6 +440,7 @@ func Start(opts Options) (*Server, error) {
 	mux.Handle("/proxy/icon/", &rest.IconProxyHandler{Q: q, IconCacheDir: filepath.Join(absMediaDir, "icons")})
 	mux.Handle("/internal/flaresolverr/", fsMgr.SolveHandler("/internal/flaresolverr"))
 	mux.Handle("/api/backups/import-file", &rest.BackupImportHandler{Q: q, DB: conn, Cfg: store, Rerank: func() { s.goBG(func() { _ = cfMgr.RecomputeAll(life) }) }})
+	mux.Handle("/api/backups/preview", &rest.BackupPreviewHandler{DB: conn, Cfg: store})
 	mux.Handle("/api/backups/restore-file", &rest.DatabaseRestoreHandler{Cfg: store})
 	mux.Handle("/api/extensions/install-file", &rest.ExtensionUploadHandler{Sy: syncer, Sc: supervised})
 	mux.HandleFunc(tracker.CallbackPattern, trackerMgr.ServeCallback)

@@ -214,6 +214,99 @@ func TestImportDBContinuesAfterTitleFailure(t *testing.T) {
 	if chapters != 0 { t.Fatalf("failed title left %d partial chapters", chapters) }
 }
 
+
+func TestPreviewImportReconcilesEntriesWithoutMutatingDatabase(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "preview.db"))
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+	mustCreateExtension(t, q, "com.example.preview", 4200)
+	mustCreateExtension(t, q, "com.example.ambiguous-a", 7770)
+	mustCreateExtension(t, q, "com.example.ambiguous-b", 7770)
+
+	seed := &mihonpb.Backup{Manga: []*mihonpb.BackupManga{{
+		Source: 4200, Url: "/already-here", Title: "Already here",
+	}}}
+	if _, err := backup.ImportDB(ctx, conn, seed); err != nil { t.Fatal(err) }
+
+	var beforeMedia, beforeFolders int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&beforeMedia); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM folders`).Scan(&beforeFolders); err != nil { t.Fatal(err) }
+
+	b := &mihonpb.Backup{
+		Sources: []*mihonpb.BackupSource{{Name: "Unavailable scans (PT-BR)", SourceId: 9900}},
+		Categories: []*mihonpb.BackupCategory{{Name: "Preview-only folder"}},
+		Manga: []*mihonpb.BackupManga{
+			{Source: 4200, Url: "/already-here", Title: "Already here"},
+			{Source: 4200, Url: "/new-title", Title: "New title"},
+			{Source: 9900, Url: "/offline-title", Title: "Offline title"},
+			{Source: 7770, Url: "/ambiguous-title", Title: "Ambiguous title"},
+			{Source: 0, Url: "/not-a-local-source", Title: "Invalid local title"},
+			{Source: 4200, Url: "/new-title", Title: "Duplicate new title"},
+		},
+	}
+	preview, err := backup.PreviewImport(ctx, conn, b)
+	if err != nil { t.Fatal(err) }
+	if preview.TotalEntries != 6 || preview.ExistingEntries != 1 || preview.NewEntries != 2 ||
+		preview.ConflictEntries != 1 || preview.UnassociableEntries != 1 ||
+		preview.SourceResolvedEntries != 2 || preview.SourceUnavailableEntries != 1 ||
+		preview.SourceAmbiguousEntries != 1 || preview.CategoriesToCreate != 1 {
+		t.Fatalf("preview totals = %+v", preview)
+	}
+	if preview.Items[2].SourceStatus != "unavailable" || preview.Items[2].SourceName != "Unavailable scans (PT-BR)" {
+		t.Fatalf("unavailable Source was not identified: %+v", preview.Items[2])
+	}
+	if preview.Items[3].SourceStatus != "ambiguous" {
+		t.Fatalf("ambiguous Source was not identified: %+v", preview.Items[3])
+	}
+	if preview.Items[4].Status != "unassociable" {
+		t.Fatalf("invalid local entry status = %+v", preview.Items[4])
+	}
+	if preview.Items[5].Status != "conflict" {
+		t.Fatalf("duplicate in-file identity status = %+v", preview.Items[5])
+	}
+
+	var afterMedia, afterFolders int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&afterMedia); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM folders`).Scan(&afterFolders); err != nil { t.Fatal(err) }
+	if afterMedia != beforeMedia || afterFolders != beforeFolders {
+		t.Fatalf("preview mutated the database: media %d->%d, folders %d->%d", beforeMedia, afterMedia, beforeFolders, afterFolders)
+	}
+}
+
+
+func TestImportDBFailedFirstEntryDoesNotCacheSourceEnabled(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "failed-first-entry.db"))
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+	mustCreateExtension(t, q, "com.example.first-failure", 5252)
+
+	if _, err := conn.Exec(`CREATE TRIGGER fail_first_import_title
+		BEFORE INSERT ON media WHEN NEW.title = 'Broken first'
+		BEGIN SELECT RAISE(ABORT, 'simulated first-title failure'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	b := &mihonpb.Backup{Manga: []*mihonpb.BackupManga{
+		{Source: 5252, Url: "/broken-first", Title: "Broken first"},
+		{Source: 5252, Url: "/good-second", Title: "Good second"},
+	}}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil { t.Fatal(err) }
+	if res.MangaImported != 1 || res.MangaSkipped != 1 {
+		t.Fatalf("first-failure import result = %+v", res)
+	}
+	var enabled bool
+	if err := conn.QueryRow(`SELECT enabled FROM extensions WHERE package_name = 'com.example.first-failure'`).Scan(&enabled); err != nil {
+		t.Fatal(err)
+	}
+	if !enabled {
+		t.Fatal("the successful title after the rolled-back entry did not enable its installed Source")
+	}
+}
+
 // Unavailable sources remain usable library records, and only an exact unique Source ID can relink them.
 func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *testing.T) {
 	ctx := context.Background()

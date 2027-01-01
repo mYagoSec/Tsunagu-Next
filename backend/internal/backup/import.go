@@ -251,9 +251,8 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 				if err := q.EnableExtension(ctx, ext.ID); err != nil {
 					return err
 				}
-				ext.Enabled = true
-				matches[0] = ext
-				lk.extBySourceID[bm.Source] = matches
+				// Do not mutate the setup lookup cache before this title transaction commits.
+				// The next entry will safely repeat this idempotent update if this one rolls back.
 			}
 			var err error
 			media, source, err = titles.ForSource(ctx, q, titles.Listing{

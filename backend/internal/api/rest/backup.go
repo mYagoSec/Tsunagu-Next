@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"tsunagu/backend/internal/backup"
+	"tsunagu/backend/internal/backup/mihonpb"
 	"tsunagu/backend/internal/config"
 	"tsunagu/backend/internal/db/sqlcgen"
 )
@@ -99,6 +100,83 @@ func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		"trackingImported":   res.TrackingImported,
 		"warnings":           res.Warnings,
 	})
+}
+
+
+const maxMihonUploadBytes = 512 << 20
+
+// BackupPreviewHandler parses and reconciles a Mihon backup without writing to the
+// library or persisting the uploaded file. A stored backup is addressed by basename only.
+type BackupPreviewHandler struct {
+	DB  *sql.DB
+	Cfg *config.Store
+}
+
+func (h *BackupPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := r.ParseMultipartForm(64 << 20); err != nil {
+		http.Error(w, "invalid preview request", http.StatusBadRequest)
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	var decodedBackup *mihonpb.Backup
+	if name := strings.TrimSpace(r.FormValue("name")); name != "" {
+		if filepath.Base(name) != name || strings.ContainsAny(name, "/\\") ||
+			!strings.HasSuffix(strings.ToLower(name), ".tachibk") {
+			http.Error(w, "invalid backup name", http.StatusBadRequest)
+			return
+		}
+		path := filepath.Join(h.Cfg.Config().DataDir, "backups", name)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			http.Error(w, "backup file not found", http.StatusNotFound)
+			return
+		}
+		decodedBackup, err = backup.ReadMihonBytes(raw)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("invalid backup file: %v", err), http.StatusBadRequest)
+			return
+		}
+	} else {
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, "missing file or backup name", http.StatusBadRequest)
+			return
+		}
+		defer file.Close()
+		if !strings.HasSuffix(strings.ToLower(header.Filename), ".tachibk") {
+			http.Error(w, "expected a .tachibk file", http.StatusBadRequest)
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(file, maxMihonUploadBytes+1))
+		if err != nil {
+			http.Error(w, "could not read backup upload", http.StatusBadRequest)
+			return
+		}
+		if int64(len(raw)) > maxMihonUploadBytes {
+			http.Error(w, "backup upload exceeds the 512 MiB preview limit", http.StatusRequestEntityTooLarge)
+			return
+		}
+		decodedBackup, err = backup.ReadMihonBytes(raw)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("invalid backup file: %v", err), http.StatusBadRequest)
+			return
+		}
+	}
+
+	preview, err := backup.PreviewImport(r.Context(), h.DB, decodedBackup)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("preview failed: %v", err), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(preview)
 }
 
 // DatabaseRestoreHandler stages a database snapshot to replace this one on next start.

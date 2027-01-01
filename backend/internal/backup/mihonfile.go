@@ -32,10 +32,21 @@ func WriteMihonFile(path string, b *mihonpb.Backup) error {
 	return err
 }
 
+const maxMihonBackupDecodedBytes = 1 << 30
+
 func ReadMihonFile(path string) (*mihonpb.Backup, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	return ReadMihonBytes(raw)
+}
+
+// ReadMihonBytes decodes an uploaded Mihon backup without writing it to disk.
+// The decoded-size bound also limits gzip expansion during preview.
+func ReadMihonBytes(raw []byte) (*mihonpb.Backup, error) {
+	if int64(len(raw)) > maxMihonBackupDecodedBytes {
+		return nil, fmt.Errorf("backup exceeds the %d-byte size limit", maxMihonBackupDecodedBytes)
 	}
 	data := raw
 	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
@@ -44,9 +55,12 @@ func ReadMihonFile(path string) (*mihonpb.Backup, error) {
 			return nil, fmt.Errorf("gzip: %w", err)
 		}
 		defer gr.Close()
-		data, err = io.ReadAll(gr)
+		data, err = io.ReadAll(io.LimitReader(gr, maxMihonBackupDecodedBytes+1))
 		if err != nil {
 			return nil, fmt.Errorf("gzip read: %w", err)
+		}
+		if int64(len(data)) > maxMihonBackupDecodedBytes {
+			return nil, fmt.Errorf("decompressed backup exceeds the %d-byte size limit", maxMihonBackupDecodedBytes)
 		}
 	}
 	var b mihonpb.Backup
