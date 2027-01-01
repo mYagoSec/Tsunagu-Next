@@ -28,7 +28,7 @@ func TestImportLocalEntryPreservesProviderEnrichment(t *testing.T) {
 
 	const externalID = "local:manga/local-work"
 	const providerDescription = "Provider-enriched local synopsis"
-	const backupDescription = "Description from the Mihon local-source backup"
+	backupDescription := "Description from the Mihon local-source backup"
 	media, err := q.CreateLocalMedia(ctx, sqlcgen.CreateLocalMediaParams{
 		ExternalID: externalID, ContentType: "manga", Title: "Original local title",
 	})
