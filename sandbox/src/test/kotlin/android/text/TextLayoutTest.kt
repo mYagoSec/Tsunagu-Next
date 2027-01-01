@@ -33,12 +33,6 @@ class TextLayoutTest {
         @Suppress("DEPRECATION")
         val layout = StaticLayout(SpannableString(story), paint, 900, Layout.Alignment.ALIGN_NORMAL, 1.1f, 2f, true)
         assertTrue(layout.getLineCount() > 5, "wrapped into ${layout.getLineCount()} lines")
-        // AWT's platform font rasterizers can differ by a fractional pixel.
-        // Allow only a one-pixel rounding tolerance; actual line wrapping must still
-        // remain within the requested layout width.
-        val widestLine = (0 until layout.getLineCount()).maxOf { layout.getLineWidth(it) }
-        assertTrue(widestLine <= layout.getWidth() + 1f, "widest line is ${widestLine} px for ${layout.getWidth()} px width")
-
         val bitmap = Bitmap.createBitmap(1000, layout.getHeight() + 50, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
             drawColor(0xFFFFFFFF.toInt())
@@ -47,9 +41,23 @@ class TextLayoutTest {
             layout.draw(this)
             restore()
         }
-        val inked = (0 until bitmap.height).filter { y -> (0 until bitmap.width).any { x -> bitmap.getPixel(x, y) and 0xFF < 0x80 } }
-        assertTrue(inked.size > layout.getLineCount() * 10, "${inked.size} rows have ink")
-        assertTrue(inked.last() < layout.getHeight() + 25, "ink below the layout at row ${inked.last()}")
+        val inkedRows = mutableSetOf<Int>()
+        var minInkX = bitmap.width
+        var maxInkX = -1
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                if (bitmap.getPixel(x, y) and 0xFF < 0x80) {
+                    inkedRows += y
+                    minInkX = minOf(minInkX, x)
+                    maxInkX = maxOf(maxInkX, x)
+                }
+            }
+        }
+        assertTrue(inkedRows.size > layout.getLineCount() * 10, "${inkedRows.size} rows have ink")
+        assertTrue(minInkX >= 50, "ink begins outside the left edge at x=$minInkX")
+        assertTrue(maxInkX < 50 + layout.getWidth() + 1, "visible ink reaches x=$maxInkX beyond the layout width ${layout.getWidth()}")
+        val lastInkedRow = inkedRows.maxOrNull() ?: -1
+        assertTrue(lastInkedRow < layout.getHeight() + 25, "ink below the layout at row $lastInkedRow")
     }
 
     @Test
