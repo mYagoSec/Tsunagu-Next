@@ -2,10 +2,12 @@ package backup_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"tsunagu/backend/internal/backup"
 	"tsunagu/backend/internal/backup/mihonpb"
@@ -45,11 +47,14 @@ func TestImportDBInBatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.MangaImported != titles || res.MangaSkipped != 1 || res.CategoriesImported != 1 || len(res.Warnings) != 1 {
+	if res.MangaImported != titles+1 || res.MangaSkipped != 0 || res.CategoriesImported != 1 || len(res.Warnings) != 1 {
 		t.Fatalf("result = %+v", res)
 	}
 	if !strings.Contains(res.Warnings[0], "Elsewhere Scans (EN)") {
 		t.Fatalf("warning %q doesn't name the missing source", res.Warnings[0])
+	}
+	if !strings.Contains(res.Warnings[0], "preserved") {
+		t.Fatalf("warning %q doesn't say the entry was preserved", res.Warnings[0])
 	}
 	var chapters, read int
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM chapters`).Scan(&chapters); err != nil {
@@ -62,10 +67,374 @@ func TestImportDBInBatches(t *testing.T) {
 		t.Fatalf("chapters = %d, read = %d; want %d, %d", chapters, read, 2*titles, titles)
 	}
 
-	// Importing again changes nothing and still succeeds.
 	again, err := backup.ImportDB(ctx, conn, b)
-	if err != nil || again.MangaImported != titles || again.CategoriesImported != 0 {
+	if err != nil || again.MangaImported != titles+1 || again.MangaSkipped != 0 || again.CategoriesImported != 0 {
 		t.Fatalf("second import = %+v, %v", again, err)
+	}
+	var mediaCount int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&mediaCount); err != nil {
+		t.Fatal(err)
+	}
+	if mediaCount != titles+1 {
+		t.Fatalf("media count after re-import = %d, want %d", mediaCount, titles+1)
+	}
+}
+
+// Unavailable sources remain usable library records, and only an exact unique Source ID can relink them.
+func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "unavailable.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+
+	const sourceID int64 = 999
+	const dateAdded int64 = 1700000000000
+	const dateFetched int64 = 1700000000123
+	const lastRead int64 = 1700000000456
+	description := "Description retained from Mihon"
+	cover := "https://legacy.example/cover.jpg"
+	author := "Legacy Author"
+	artist := "Legacy Artist"
+	b := &mihonpb.Backup{
+		Sources: []*mihonpb.BackupSource{{Name: "XComic PT-BR", SourceId: sourceID}},
+		Categories: []*mihonpb.BackupCategory{
+			{Name: "Reading", Order: 7},
+		},
+		Manga: []*mihonpb.BackupManga{{
+			Source:       sourceID,
+			Url:          "/legacy/work",
+			Title:        "Unavailable PT-BR entry",
+			ThumbnailUrl: &cover,
+			Description:  &description,
+			Author:       &author,
+			Artist:       &artist,
+			Status:       2,
+			Genre:        []string{"Action", "Adventure"},
+			DateAdded:    dateAdded,
+			Categories:   []int64{7},
+			Chapters: []*mihonpb.BackupChapter{
+				{Url: "/legacy/work/1", Name: "Chapter 1", ChapterNumber: 1, Read: true, Bookmark: true, DateUpload: 1699990000000, DateFetch: dateFetched},
+				{Url: "/legacy/work/2", Name: "Chapter 2", ChapterNumber: 2, LastPageRead: 4, DateFetch: dateFetched + 1},
+			},
+			History: []*mihonpb.BackupHistory{
+				{Url: "/legacy/work/1", LastRead: lastRead, ReadDuration: 60000},
+			},
+		}},
+	}
+
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.MangaImported != 1 || res.MangaSkipped != 0 || len(res.Warnings) != 1 {
+		t.Fatalf("import result = %+v", res)
+	}
+
+	var mediaID int64
+	if err := conn.QueryRow(`SELECT m.id FROM media m
+		JOIN media_sources s ON s.media_id = m.id
+		WHERE s.legacy_source_id = ? AND s.external_id = ?`, sourceID, "/legacy/work").Scan(&mediaID); err != nil {
+		t.Fatal(err)
+	}
+	var title string
+	var coverValue, descriptionValue, authorValue, artistValue sql.NullString
+	var addedAt int64
+	if err := conn.QueryRow(`SELECT title, cover_path, description, author, artist,
+		CAST(strftime('%s', added_at) AS INTEGER) FROM media WHERE id = ?`, mediaID).
+		Scan(&title, &coverValue, &descriptionValue, &authorValue, &artistValue, &addedAt); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Unavailable PT-BR entry" || coverValue.String != cover ||
+		descriptionValue.Valid || authorValue.String != author ||
+		artistValue.String != artist || addedAt != dateAdded/1000 {
+		t.Fatalf("restored media fields = %q, %+v, %+v, %+v, %+v, %d", title, coverValue, descriptionValue, authorValue, artistValue, addedAt)
+	}
+	var legacyID sql.NullInt64
+	var packageName, sourceName string
+	var extensionID sql.NullInt64
+	var sourceDescription sql.NullString
+	var removed sql.NullTime
+	if err := conn.QueryRow(`SELECT legacy_source_id, package_name, extension_name, extension_id, description, extension_removed_at
+		FROM media_sources WHERE media_id = ?`, mediaID).
+		Scan(&legacyID, &packageName, &sourceName, &extensionID, &sourceDescription, &removed); err != nil {
+		t.Fatal(err)
+	}
+	if !legacyID.Valid || legacyID.Int64 != sourceID || packageName != "" ||
+		sourceName != "XComic PT-BR" || extensionID.Valid || !removed.Valid ||
+		sourceDescription.String != description {
+		t.Fatalf("unavailable source = legacy:%+v package:%q name:%q ext:%+v description:%+v removed:%+v",
+			legacyID, packageName, sourceName, extensionID, sourceDescription, removed)
+	}
+
+	var chapters, completed, bookmarks, history, genres, folders int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM chapters WHERE media_id = ?`, mediaID).Scan(&chapters); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM reading_progress WHERE media_id = ? AND completed = 1`, mediaID).Scan(&completed); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM chapters WHERE media_id = ? AND bookmarked = 1`, mediaID).Scan(&bookmarks); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM reading_sessions WHERE media_id = ?`, mediaID).Scan(&history); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_genres WHERE media_id = ?`, mediaID).Scan(&genres); err != nil { t.Fatal(err) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media_folders WHERE media_id = ?`, mediaID).Scan(&folders); err != nil { t.Fatal(err) }
+	if chapters != 2 || completed != 1 || bookmarks != 1 || history != 1 || genres != 2 || folders != 1 {
+		t.Fatalf("preserved counts chapters=%d completed=%d bookmarks=%d history=%d genres=%d folders=%d",
+			chapters, completed, bookmarks, history, genres, folders)
+	}
+	var page, fetched int64
+	if err := conn.QueryRow(`SELECT page FROM reading_pages WHERE chapter_id = (SELECT id FROM chapters WHERE media_id = ? AND external_id = '/legacy/work/2')`, mediaID).Scan(&page); err != nil { t.Fatal(err) }
+	if page != 5 { t.Fatalf("resumed page = %d, want 5 (Mihon page 4 is converted to Moku page 5)", page) }
+	if err := conn.QueryRow(`SELECT date_fetched_at FROM chapters WHERE media_id = ? AND external_id = '/legacy/work/1'`, mediaID).Scan(&fetched); err != nil { t.Fatal(err) }
+	if fetched != dateFetched { t.Fatalf("date_fetched_at = %d, want %d", fetched, dateFetched) }
+	var duration int64
+	if err := conn.QueryRow(`SELECT duration_ms FROM reading_sessions WHERE media_id = ?`, mediaID).Scan(&duration); err != nil { t.Fatal(err) }
+	if duration != 60000 { t.Fatalf("history duration = %d, want 60000", duration) }
+
+	// Provider-enriched media.description and a changed library date are preserved
+	// independently of the source-specific description stored on MediaSource.
+	if _, err := conn.Exec(`UPDATE media SET
+		added_at = ?, description = 'Provider-enriched synopsis' WHERE id = ?`,
+		time.UnixMilli(dateAdded+86400000), mediaID); err != nil { t.Fatal(err) }
+	reimport, err := backup.ImportDB(ctx, conn, b)
+	if err != nil || reimport.MangaImported != 1 || reimport.MangaSkipped != 0 {
+		t.Fatalf("reimport without extension = %+v, %v", reimport, err)
+	}
+	var count int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media WHERE sync_key = ?`, "mihon-source:999\x1f/legacy/work").Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 { t.Fatalf("reimport created %d media rows, want 1", count) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM chapters WHERE media_id = ?`, mediaID).Scan(&count); err != nil { t.Fatal(err) }
+	if count != 2 { t.Fatalf("reimport created %d chapters, want 2", count) }
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM reading_sessions WHERE media_id = ?`, mediaID).Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 { t.Fatalf("reimport created %d history rows, want 1", count) }
+	if err := conn.QueryRow(`SELECT CAST(strftime('%s', added_at) AS INTEGER) FROM media WHERE id = ?`, mediaID).Scan(&addedAt); err != nil { t.Fatal(err) }
+	if addedAt != dateAdded/1000+86400 { t.Fatalf("reimport overwrote the existing added date: %d", addedAt) }
+	var providerDescription string
+	if err := conn.QueryRow(`SELECT description FROM media WHERE id = ?`, mediaID).Scan(&providerDescription); err != nil { t.Fatal(err) }
+	if providerDescription != "Provider-enriched synopsis" {
+		t.Fatalf("reimport replaced provider-enriched media description: %q", providerDescription)
+	}
+	var preservedSourceDescription string
+	if err := conn.QueryRow(`SELECT description FROM media_sources WHERE media_id = ?`, mediaID).Scan(&preservedSourceDescription); err != nil { t.Fatal(err) }
+	if preservedSourceDescription != description {
+		t.Fatalf("reimport lost source-specific backup description: %q", preservedSourceDescription)
+	}
+
+	// Installing the exact legacy Source ID reconnects the preserved source without moving
+	// chapters or progress. No title/name-based matching is involved.
+	returned := mustCreateExtension(t, q, "com.example.returned", sourceID)
+	var relinkedPackage string
+	var relinkedExtensionID int64
+	var relinkedLegacyID sql.NullInt64
+	if err := conn.QueryRow(`SELECT package_name, extension_id, legacy_source_id
+		FROM media_sources WHERE media_id = ?`, mediaID).
+		Scan(&relinkedPackage, &relinkedExtensionID, &relinkedLegacyID); err != nil { t.Fatal(err) }
+	if relinkedPackage != returned.PackageName || relinkedExtensionID != returned.ID || !relinkedLegacyID.Valid || relinkedLegacyID.Int64 != sourceID {
+		t.Fatalf("source was not relinked: package=%q extension=%d legacy=%+v", relinkedPackage, relinkedExtensionID, relinkedLegacyID)
+	}
+	afterReturn, err := backup.ImportDB(ctx, conn, b)
+	if err != nil || afterReturn.MangaImported != 1 || afterReturn.MangaSkipped != 0 {
+		t.Fatalf("reimport after extension return = %+v, %v", afterReturn, err)
+	}
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 { t.Fatalf("extension return/reimport created %d media rows, want 1", count) }
+}
+
+
+// An ambiguous numeric Source ID is preserved as an unassigned library source.
+func TestImportDoesNotGuessWhenMihonSourceIDIsAmbiguous(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "ambiguous.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+
+	const sourceID int64 = 777
+	mustCreateExtension(t, q, "com.example.first", sourceID)
+	mustCreateExtension(t, q, "com.example.second", sourceID)
+
+	b := &mihonpb.Backup{
+		Sources: []*mihonpb.BackupSource{{Name: "Duplicate Source ID", SourceId: sourceID}},
+		Manga: []*mihonpb.BackupManga{{
+			Source: sourceID, Url: "/same/work", Title: "Ambiguous work",
+		}},
+	}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.MangaImported != 1 || res.MangaSkipped != 0 || len(res.Warnings) != 1 ||
+		!strings.Contains(res.Warnings[0], "ambiguous") {
+		t.Fatalf("ambiguous import result = %+v", res)
+	}
+
+	var extensionID sql.NullInt64
+	var packageName string
+	var legacyID sql.NullInt64
+	if err := conn.QueryRow(`SELECT extension_id, package_name, legacy_source_id
+		FROM media_sources WHERE external_id = '/same/work'`).
+		Scan(&extensionID, &packageName, &legacyID); err != nil {
+		t.Fatal(err)
+	}
+	if extensionID.Valid || packageName != "" || !legacyID.Valid || legacyID.Int64 != sourceID {
+		t.Fatalf("ambiguous source was assigned: extension=%+v package=%q legacy=%+v",
+			extensionID, packageName, legacyID)
+	}
+
+	again, err := backup.ImportDB(ctx, conn, b)
+	if err != nil || again.MangaImported != 1 || again.MangaSkipped != 0 {
+		t.Fatalf("ambiguous reimport = %+v, %v", again, err)
+	}
+	var titles int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&titles); err != nil {
+		t.Fatal(err)
+	}
+	if titles != 1 {
+		t.Fatalf("ambiguous reimport changed %d titles, want 1", titles)
+	}
+}
+
+
+// A known extension that is present in the catalog but not installed must still preserve
+// its library identity; importing it must not install or download its binary.
+func TestImportPreservesKnownButUninstalledExtension(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "uninstalled.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+
+	ext := mustCreateExtension(t, q, "com.example.uninstalled", 444)
+	if _, err := q.MarkExtensionUninstalled(ctx, ext.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &mihonpb.Backup{Manga: []*mihonpb.BackupManga{{
+		Source: 444, Url: "/known/uninstalled", Title: "Known but uninstalled",
+	}}}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.MangaImported != 1 || res.MangaSkipped != 0 {
+		t.Fatalf("known uninstalled source import = %+v", res)
+	}
+
+	var packageName string
+	var extensionID sql.NullInt64
+	var installed bool
+	if err := conn.QueryRow(`SELECT s.package_name, s.extension_id, e.installed
+		FROM media_sources s JOIN extensions e ON e.id = s.extension_id
+		WHERE s.external_id = '/known/uninstalled'`).
+		Scan(&packageName, &extensionID, &installed); err != nil {
+		t.Fatal(err)
+	}
+	if packageName != ext.PackageName || !extensionID.Valid || extensionID.Int64 != ext.ID || installed {
+		t.Fatalf("known uninstalled source identity = package:%q ext:%+v installed:%v",
+			packageName, extensionID, installed)
+	}
+}
+
+// An extension whose runtime metadata arrives after its row was created can relink
+// an exact legacy Source ID just like a newly inserted extension.
+func TestImportRelinksWhenExistingExtensionLearnsSourceID(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "late-source-id.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+
+	const sourceID int64 = 888
+	b := &mihonpb.Backup{
+		Sources: []*mihonpb.BackupSource{{Name: "Late Source", SourceId: sourceID}},
+		Manga: []*mihonpb.BackupManga{{
+			Source: sourceID, Url: "/late/source", Title: "Late source entry",
+		}},
+	}
+	res, err := backup.ImportDB(ctx, conn, b)
+	if err != nil || res.MangaImported != 1 || res.MangaSkipped != 0 {
+		t.Fatalf("initial import = %+v, %v", res, err)
+	}
+
+	ext := mustCreateExtension(t, q, "com.example.late-source", 0)
+	if _, err := q.UpdateExtensionLoadedMeta(ctx, sqlcgen.UpdateExtensionLoadedMetaParams{
+		SupportsLatest: ext.SupportsLatest,
+		BaseUrl:        ext.BaseUrl,
+		SourceID:       sourceID,
+		ID:             ext.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var packageName string
+	var extensionID sql.NullInt64
+	var legacyID sql.NullInt64
+	if err := conn.QueryRow(`SELECT package_name, extension_id, legacy_source_id
+		FROM media_sources WHERE external_id = '/late/source'`).
+		Scan(&packageName, &extensionID, &legacyID); err != nil {
+		t.Fatal(err)
+	}
+	if packageName != ext.PackageName || !extensionID.Valid || extensionID.Int64 != ext.ID ||
+		!legacyID.Valid || legacyID.Int64 != sourceID {
+		t.Fatalf("late Source ID update did not relink: package:%q ext:%+v legacy:%+v",
+			packageName, extensionID, legacyID)
+	}
+}
+
+// An ambiguous legacy identity must not pick the first matching MediaSource row.
+func TestGetImportedUnavailableSourceRefusesDuplicateProvenance(t *testing.T) {
+	ctx := context.Background()
+	conn, err := tdb.Open(filepath.Join(t.TempDir(), "duplicate-provenance.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	q := sqlcgen.New(conn)
+
+	const sourceID int64 = 555
+	b := &mihonpb.Backup{
+		Sources: []*mihonpb.BackupSource{{Name: "Ambiguous", SourceId: sourceID}},
+		Manga: []*mihonpb.BackupManga{{
+			Source: sourceID, Url: "/duplicate/provenance", Title: "Ambiguous provenance",
+		}},
+	}
+	if _, err := backup.ImportDB(ctx, conn, b); err != nil {
+		t.Fatal(err)
+	}
+	var mediaID int64
+	if err := conn.QueryRow(`SELECT media_id FROM media_sources WHERE legacy_source_id = ?`, sourceID).Scan(&mediaID); err != nil {
+		t.Fatal(err)
+	}
+	// Manufacture a second unassigned record with the same legacy pair. The lookup
+	// must return sql.ErrNoRows rather than arbitrarily choosing one.
+	if _, err := conn.Exec(`INSERT INTO media_sources
+		(media_id, kind, extension_name, package_name, external_id, title, priority,
+		 extension_removed_at, legacy_source_id)
+		VALUES (?, 'extension', 'Ambiguous copy', '', '/duplicate/provenance',
+		        'Ambiguous provenance copy', 1, CURRENT_TIMESTAMP, ?)`, mediaID, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = q.GetImportedUnavailableSource(ctx, sqlcgen.GetImportedUnavailableSourceParams{
+		LegacySourceID: sourceID,
+		ExternalID:     "/duplicate/provenance",
+	})
+	if err != sql.ErrNoRows {
+		t.Fatalf("ambiguous lookup error = %v, want sql.ErrNoRows", err)
+	}
+	if _, importErr := backup.ImportDB(ctx, conn, b); importErr == nil ||
+		!strings.Contains(importErr.Error(), "provenance is ambiguous") {
+		t.Fatalf("ambiguous reimport error = %v, want an explicit safe refusal", importErr)
+	}
+	var titles int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM media`).Scan(&titles); err != nil {
+		t.Fatal(err)
+	}
+	if titles != 1 {
+		t.Fatalf("ambiguous reimport changed %d titles, want 1", titles)
 	}
 }
 
