@@ -141,15 +141,15 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	}
 	var title string
 	var coverValue, descriptionValue, authorValue, artistValue sql.NullString
-	var addedAt int64
-	if err := conn.QueryRow(`SELECT title, cover_path, description, author, artist,
-		CAST(strftime('%s', added_at) AS INTEGER) FROM media WHERE id = ?`, mediaID).
+	var addedAt sql.NullTime
+	if err := conn.QueryRow(`SELECT title, cover_path, description, author, artist, added_at
+		FROM media WHERE id = ?`, mediaID).
 		Scan(&title, &coverValue, &descriptionValue, &authorValue, &artistValue, &addedAt); err != nil {
 		t.Fatal(err)
 	}
 	if title != "Unavailable PT-BR entry" || coverValue.String != cover ||
 		descriptionValue.Valid || authorValue.String != author ||
-		artistValue.String != artist || addedAt != dateAdded/1000 {
+		artistValue.String != artist || !addedAt.Valid || addedAt.Time.UnixMilli() != dateAdded {
 		t.Fatalf("restored media fields = %q, %+v, %+v, %+v, %+v, %d", title, coverValue, descriptionValue, authorValue, artistValue, addedAt)
 	}
 	var legacyID sql.NullInt64
@@ -205,8 +205,10 @@ func TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns(t *t
 	if count != 2 { t.Fatalf("reimport created %d chapters, want 2", count) }
 	if err := conn.QueryRow(`SELECT COUNT(*) FROM reading_sessions WHERE media_id = ?`, mediaID).Scan(&count); err != nil { t.Fatal(err) }
 	if count != 1 { t.Fatalf("reimport created %d history rows, want 1", count) }
-	if err := conn.QueryRow(`SELECT CAST(strftime('%s', added_at) AS INTEGER) FROM media WHERE id = ?`, mediaID).Scan(&addedAt); err != nil { t.Fatal(err) }
-	if addedAt != dateAdded/1000+86400 { t.Fatalf("reimport overwrote the existing added date: %d", addedAt) }
+	if err := conn.QueryRow(`SELECT added_at FROM media WHERE id = ?`, mediaID).Scan(&addedAt); err != nil { t.Fatal(err) }
+	if !addedAt.Valid || addedAt.Time.UnixMilli() != dateAdded+86400000 {
+		t.Fatalf("reimport overwrote the existing added date: %+v", addedAt)
+	}
 	var providerDescription string
 	if err := conn.QueryRow(`SELECT description FROM media WHERE id = ?`, mediaID).Scan(&providerDescription); err != nil { t.Fatal(err) }
 	if providerDescription != "Provider-enriched synopsis" {
@@ -281,8 +283,8 @@ func TestImportDoesNotGuessWhenMihonSourceIDIsAmbiguous(t *testing.T) {
 	q := sqlcgen.New(conn)
 
 	const sourceID int64 = 777
-	mustCreateExtension(t, q, "com.example.first", sourceID)
-	mustCreateExtension(t, q, "com.example.second", sourceID)
+	first := mustCreateExtension(t, q, "com.example.first", sourceID)
+	second := mustCreateExtension(t, q, "com.example.second", sourceID)
 
 	b := &mihonpb.Backup{
 		Sources: []*mihonpb.BackupSource{{Name: "Duplicate Source ID", SourceId: sourceID}},
@@ -322,6 +324,22 @@ func TestImportDoesNotGuessWhenMihonSourceIDIsAmbiguous(t *testing.T) {
 	}
 	if titles != 1 {
 		t.Fatalf("ambiguous reimport changed %d titles, want 1", titles)
+	}
+
+	// Keep the source unassigned while two extensions share its ID. Once one
+	// conflicting catalog row disappears, the remaining unique ID can relink it.
+	if _, err := conn.Exec(`DELETE FROM extensions WHERE id = ?`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	var resolvedID sql.NullInt64
+	var resolvedPackage string
+	if err := conn.QueryRow(`SELECT extension_id, package_name FROM media_sources
+		WHERE external_id = '/same/work'`).Scan(&resolvedID, &resolvedPackage); err != nil {
+		t.Fatal(err)
+	}
+	if !resolvedID.Valid || resolvedID.Int64 != second.ID || resolvedPackage != second.PackageName {
+		t.Fatalf("source did not relink after ambiguity cleared: extension=%+v package=%q",
+			resolvedID, resolvedPackage)
 	}
 }
 
