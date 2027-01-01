@@ -118,3 +118,19 @@ A real .tachibk export/import comparison using a disposable Suwayomi backup rema
 - O fixture insere a tag fonte `Food`; o vocabulário `tagvocab` a normaliza corretamente para a forma canônica `Cooking` (Theme). O resolvedor preservou a tag; as consultas de teste estavam procurando o alias original.
 - Corrigido em commit `4f93a99f7e51e4d6aee64c37bf2f04bdbd06e25e`: as duas asserções consultam `Cooking`, mantendo `Food` como valor recebido do provedor. A correção é apenas no fixture e também valida o mapeamento de alias.
 - O workflow anterior não chegou às seis cross-compilações porque os testes falharam; frontend e Rust Moku passaram. Nova execução deve fixar o branch após este commit antes de considerar o backend verde.
+
+
+### Reinstalação repetida com package name alterado — 01/01/2027
+
+O run Moku Setup `53153778883` confirmou Go build e vet, mas a suíte completa falhou em `TestImportPreservesUnavailableMihonEntryAndReattachesWhenSourceReturns`: depois de remover e reinstalar a extensão uma segunda vez com package name diferente, a MediaSource não era reassociada.
+
+Causa: os triggers de fallback por Source ID exigiam `package_name = ''`. Após uma primeira reassociação bem-sucedida, o trigger gravava o novo package_name na MediaSource. Quando a extensão era removida novamente, o package_name antigo ficava preservado; na segunda volta, o fallback numérico não a reconhecia.
+
+Correção:
+- Migration nova `0047_relink_legacy_sources_after_package_change.sql` remove/recria os quatro triggers de fallback para não exigirem package_name vazio.
+- O relink por package name continua sendo a escolha mais forte: `title_sources_relink` associa primeiro as linhas cujo package_name bate exatamente.
+- Só quando package-based relink não associa, o fallback por `legacy_source_id` atua, e somente se o Source ID numérico for único entre todas as extensões.
+- A guarda de colisão de `(package_name, external_id)` continua impedindo criar vínculo duplicado.
+- Migration 0045 permanece imutável; o ajuste está isolado na 0047.
+
+O teste existente já cobre dois ciclos de remoção/reinstalação, incluindo package name diferente na segunda volta. A próxima execução deve provar esta migration no banco SQLite temporário e completar a suíte Go. O Setup anterior falhou antes das cross-compilações/Windows/Gradle e nenhum artefato foi entregue.
