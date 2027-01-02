@@ -168,3 +168,20 @@ Tsunagu-Next `work/windows-desktop` HEAD: `bf59c4111009bf2bf71ded22ef2ba5966e120
 - Moku Desktop Validation `53209085365` e Windows Rust Validation `53209085337` passaram no Moku `c6583a43b674caff7d6e3d61b791af1d0e24cf9f`.
 - O próximo run integrado precisa resolver o HEAD Tsunagu após este registro e passar por build/vet/test/cross-compile antes de executar as etapas Windows. Sem Setup/artefato até a conclusão.
 - Não foi aberta nem alterada instalação, AppData, DB real ou backup real.
+
+
+## Atualização de continuidade — DOC-2027-01-02-022 (02/01/2027)
+
+**CI exata aprovada**
+- Tsunagu SHA `f332219eaee5ce0632db0f123bd339a5884b52b1` foi fixado no job Linux/Nix e novamente checado no job Windows do Moku Integrated Setup run `53209540262`.
+- Go build/vet/test e seis cross-compilações (Windows, Darwin, Linux; amd64 e arm64) passaram.
+- No Windows, backend Go, Gradle `test`, `shadowJar`, jlink/runtime, Tauri e NSIS x64 passaram. Não houve mudança no código de AniList/MAL/MangaBaka; os testes de metadados/provedores continuam na suíte integral.
+- Moku Desktop run `53209540332` e Rust Windows run `53209540276` também passaram no Moku `4e95e591a107602e042feaace5aa8b1287bcf5df`.
+
+**Setup Lote 1**
+- Artifact ID `18430680923`, SHA ZIP `def79ab62df9f4377367ea4550af621650d1274b7a870dce899c215bcd44fde5`.
+- Executável `Moku-Next-Test_0.17.0_x64-setup.exe`; Tauri identifier `io.github.MokuProject.Moku.Next.Test`; installMode currentUser; NSIS hooks vazios.
+- Executável extraído e hash recalculado: `3e2c344e49de80f240b03f19efd8e596fc0467ded9e627a84e4bae9ee0aa5bff`, igual ao sidecar e manifesto.
+- Setup permanece isolado, não foi executado em instalação do usuário e não toca Moku/Moku Test normal, AppData existente ou firewall. O usuário precisa instalar/testar o app separado.
+
+**Estado:** Lote 1 — AGUARDANDO TESTE DO USUÁRIO. Não avançar ao Lote 2 antes do review/aceite. Round-trip Suwayomi apenas com cópia descartável e perfil Moku Next Test; backup original intocado.
