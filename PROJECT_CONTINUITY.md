@@ -239,3 +239,10 @@ O backend atual usava `titles.Try` para resolver páginas e imagens manga; esse 
 Tsunagu implementa `Serving.Own(ctx, chapterID)`, que retorna o contexto ligado ao `source_id` do próprio capítulo e ignora fallback lembrado. Graph `Chapter.Pages`, REST `servePage`, `warmChapter` e `serveText` passam a usar somente essa Source; páginas/texto locais continuam sendo servidos antes do acesso à extensão. O mecanismo genérico `titles.Try` fica intacto para rotas fora do caminho manga/novel. Teste novo `TestOwnKeepsChapterSourceAfterFallbackWasRemembered` valida a diferença entre fallback genérico e leitura exata.
 
 Código: `0cef187bdeafa13b0087feb9a608a623ca1d0488`; import cleanup: `d08404026996b201d060ec2be80b83fb0ffcf7b0`; HEAD anterior ao registro: `becef41af4e0b43fb4ba528c0ca427522823f1ce`. O workflow `.github/workflows/ci.yml` prevê Go build/vet/test, cross-compile e Gradle, mas não retornou run/status para o HEAD; teste novo sem execução confirmada. A leitura end-to-end com Source real segue obrigatória. Nenhum dado, migration, banco, backup ou integração AniList/MAL/MangaBaka foi alterado.
+
+
+## DOC-2027-01-02-033 — Fixture de regressão cruzando idiomas (02/01/2027)
+
+O teste `TestOwnKeepsChapterSourceAfterFallbackWasRemembered` foi fortalecido: a Source alternativa `src.b` agora recebe `lang='pt_BR'`, enquanto a Source original permanece EN. O teste primeiro força o fallback genérico a selecionar a Source de outro idioma e depois confirma que `Serving.Own` devolve exclusivamente a Source do chapter row original. Isso torna explícito o caso que a query atual `ListChapterAlternates` permitia.
+
+Commit de teste Tsunagu `7fa4ab884e339a93de466ef2245fcf4f21e01854`; HEAD da branch no momento deste registro. O teste ainda não foi executado: não há workflow run/status de push exposto pelo GitHub para esse SHA e não foi possível clonar o repositório no ambiente desta sessão. Não declarar CI verde. A correção de produção permanece nos commits pais `0cef187bdeafa13b0087feb9a608a623ca1d0488` / `d08404026996b201d060ec2be80b83fb0ffcf7b0` e está limitada ao leitor manga/novel; o fallback genérico e o caminho de vídeo não foram alterados.
