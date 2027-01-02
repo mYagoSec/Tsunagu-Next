@@ -25,7 +25,7 @@ type ContentHandler struct {
 	Q  *sqlcgen.Queries
 	Sc *sandbox.SupervisedClient
 	Sr *streamresolve.Resolver
-	// Serving picks which source serves a chapter, falling back when one can't.
+	// Serving resolves each chapter's recorded Source for reader content.
 	Serving *titles.Serving
 }
 
