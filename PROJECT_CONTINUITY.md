@@ -203,3 +203,24 @@ A documentação central do produto permanece em `mYagoSec/Moku-Next` (`DOCUMENT
 - A importação do backup pessoal Suwayomi foi adiada para o início do Lote 2, depois do aceite do Lote 1; testar o backend/importador com fixtures e DBs descartáveis até lá.
 - Separar os códigos publicados das variantes de extensão ALL/EN/PT-BR das opções nativas de idioma de conteúdo dentro da extensão ALL e do idioma individual de cada scan. Não tratar ALL como agregador/fallback nem inferir idioma de scan.
 - A política de releases por lote e o estado detalhado estão em Moku `docs/BUILD_VERSIONING_POLICY.md`, `BUILD-RELEASE.json` e `CURRENT_HANDOFF.md`.
+
+
+## Auditoria de variantes de idioma — DOC-2027-01-02-025 (02/01/2027)
+
+A documentação canônica e detalhada permanece em `mYagoSec/Moku-Next`:
+- `docs/USER_APPROVED_FUNCTIONAL_SPECIFICATION.md` §§2.3–2.5;
+- `docs/MOKU_TSUNAGU_BATCH_ROADMAP.md`;
+- `CURRENT_HANDOFF.md`;
+- `docs/PROJECT_EXECUTION_PLAN.md`;
+- `docs/MASTER_CONTINUITY_PROMPT_MOKU_TSUNAGU.md`;
+- `docs/EXECUTION_LOG.md`.
+
+A auditoria do Tsunagu confirmou quatro camadas separadas:
+1. Idioma/código da extensão base no catálogo (`extensions.lang`); as queries de catálogo excluem packages `#`.
+2. Sources adicionais por idioma reportadas pela extensão, identificadas como `package#sourceId`; começam `enabled=false`, e só entram na lista navegável quando habilitadas individualmente.
+3. Preferências nativas da Source que controlam o idioma do conteúdo retornado (por exemplo, uma Source ALL que pode expor PT-BR/EN).
+4. Idioma individual por scan/capítulo, apenas quando o metadado da própria extensão/backend existir.
+
+O comportamento está coberto por `backend/internal/sync/extension_languages_test.go::TestEveryLanguageOfAnExtensionBecomesASourceOfItsOwn`. O painel Moku de configurações da extensão expõe o switch de navegação das Sources adicionais; isso não se confunde com o filtro de catálogo, que começa como `null = All`.
+
+O relato de que extensões não aparecem quando nenhuma língua está selecionada ainda precisa ser associado à tela/controle exato. Não mudar o backend ou o comportamento nativo até reproduzir a rota e confirmar qual das camadas está sendo usada. Não inferir idioma de scan, não tratar ALL como agregador/fallback universal e não misturar Sources na leitura.
