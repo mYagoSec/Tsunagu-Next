@@ -231,3 +231,11 @@ O relato de que extensões não aparecem quando nenhuma língua está selecionad
 - Não houve alteração do backend Tsunagu para essa correção. As quatro camadas de idioma continuam separadas: lang de catálogo, Sources adicionais `package#sourceId` com toggle, configurações de conteúdo da Source e idioma individual do scan.
 - Setup automático antigo `53280665954` gerou artifact `18458753842`, mas foi acionado por push, não tem release ID e usa app version `0.17.0`; está classificado como não distribuível. Candidato oficial segue `L1-v1.0.1`/`0.17.1`, PLANNED, no handoff canônico do Moku.
 - Estado geral segue Lote 1.5; não importar backup pessoal Suwayomi até começo do Lote 2 depois do aceite do Lote 1.
+
+## DOC-2027-01-02-032 — Reader sempre consulta a Source do capítulo (02/01/2027)
+
+O backend atual usava `titles.Try` para resolver páginas e imagens manga; esse helper consultava primeiro uma Source alternativa lembrada por 30 minutos e podia então retornar conteúdo de outro `source_id`. O SQL `ListChapterAlternates` também não filtrava idioma. O fork antigo restringia a alternativa a idiomas conhecidos/iguais, mas o requisito vigente não permite misturar Sources na leitura.
+
+Tsunagu implementa `Serving.Own(ctx, chapterID)`, que retorna o contexto ligado ao `source_id` do próprio capítulo e ignora fallback lembrado. Graph `Chapter.Pages`, REST `servePage`, `warmChapter` e `serveText` passam a usar somente essa Source; páginas/texto locais continuam sendo servidos antes do acesso à extensão. O mecanismo genérico `titles.Try` fica intacto para rotas fora do caminho manga/novel. Teste novo `TestOwnKeepsChapterSourceAfterFallbackWasRemembered` valida a diferença entre fallback genérico e leitura exata.
+
+Código: `0cef187bdeafa13b0087feb9a608a623ca1d0488`; import cleanup: `d08404026996b201d060ec2be80b83fb0ffcf7b0`; HEAD anterior ao registro: `becef41af4e0b43fb4ba528c0ca427522823f1ce`. O workflow `.github/workflows/ci.yml` prevê Go build/vet/test, cross-compile e Gradle, mas não retornou run/status para o HEAD; teste novo sem execução confirmada. A leitura end-to-end com Source real segue obrigatória. Nenhum dado, migration, banco, backup ou integração AniList/MAL/MangaBaka foi alterado.
