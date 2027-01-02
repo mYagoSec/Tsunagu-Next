@@ -190,3 +190,16 @@ Tsunagu-Next `work/windows-desktop` HEAD: `bf59c4111009bf2bf71ded22ef2ba5966e120
 ## Decisão compartilhada — variantes de scan de capítulo (02/01/2027)
 
 O expansor de variantes de capítulo no Moku opera exclusivamente sobre os scans/edições oferecidos pela mesma extensão e Source selecionadas. O backend não deve agregar capítulos ou variantes de outras extensões, repositórios ou Sources associadas à mesma obra. A associação de várias Sources a uma obra é separada e não funde inventários de capítulos. A UI deve mostrar idioma e scanlator/edição quando disponíveis, sem repetir nome de Source/extensão/repositório por variante, e agrupar as alternativas por idioma. A decisão completa está em [Moku-Next ADR-0002](https://github.com/mYagoSec/Moku-Next/blob/work/windows-desktop/docs/adr/0002-chapter-scan-variant-scope.md).
+
+
+## Continuidade compartilhada — 02/01/2027 (DOC-024)
+
+A documentação central do produto permanece em `mYagoSec/Moku-Next` (`DOCUMENTATION_INDEX.md`, handoff, roadmap, plano, especificação e execução). Esta nota apenas aponta para o estado e fixa a responsabilidade do backend.
+
+- Lote ativo em Moku: **Lote 1.5 — correções e revalidação do Lote 1**. O Lote 1 não foi aceito; Lote 2 está bloqueado.
+- Causa do perfil compartilhado: o launcher do Moku resolvia o diretório de Tsunagu como `%APPDATA%\\Tsunagu`, ignorando o bundle ID do Moku Next Test. O Moku corrigiu isso no commit `af193b49a4bfad332a26427f6d50cb4a1f758624`, usando app-specific data dir estável. Moku Desktop CI `53280665944` e Windows Rust CI `53280665943` passaram; runtime Windows ainda precisa confirmar o caminho efetivo.
+- Não apagar, limpar, mover ou migrar automaticamente `%APPDATA%\\Tsunagu`. A nova instalação Moku Next Test deve ter perfil app-specific próprio e estável.
+- O Setup `L1-v1.0.0` foi retirado. O candidato `L1-v1.0.1`/app `0.17.1` está PLANNED; não liberar Setup até os gates do Lote 1.5.
+- A importação do backup pessoal Suwayomi foi adiada para o início do Lote 2, depois do aceite do Lote 1; testar o backend/importador com fixtures e DBs descartáveis até lá.
+- Separar os códigos publicados das variantes de extensão ALL/EN/PT-BR das opções nativas de idioma de conteúdo dentro da extensão ALL e do idioma individual de cada scan. Não tratar ALL como agregador/fallback nem inferir idioma de scan.
+- A política de releases por lote e o estado detalhado estão em Moku `docs/BUILD_VERSIONING_POLICY.md`, `BUILD-RELEASE.json` e `CURRENT_HANDOFF.md`.
