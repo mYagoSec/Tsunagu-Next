@@ -185,3 +185,8 @@ Tsunagu-Next `work/windows-desktop` HEAD: `bf59c4111009bf2bf71ded22ef2ba5966e120
 - Setup permanece isolado, não foi executado em instalação do usuário e não toca Moku/Moku Test normal, AppData existente ou firewall. O usuário precisa instalar/testar o app separado.
 
 **Estado:** Lote 1 — AGUARDANDO TESTE DO USUÁRIO. Não avançar ao Lote 2 antes do review/aceite. Round-trip Suwayomi apenas com cópia descartável e perfil Moku Next Test; backup original intocado.
+
+
+## Decisão compartilhada — variantes de scan de capítulo (02/01/2027)
+
+O expansor de variantes de capítulo no Moku opera exclusivamente sobre os scans/edições oferecidos pela mesma extensão e Source selecionadas. O backend não deve agregar capítulos ou variantes de outras extensões, repositórios ou Sources associadas à mesma obra. A associação de várias Sources a uma obra é separada e não funde inventários de capítulos. A UI deve mostrar idioma e scanlator/edição quando disponíveis, sem repetir nome de Source/extensão/repositório por variante, e agrupar as alternativas por idioma. A decisão completa está em [Moku-Next ADR-0002](https://github.com/mYagoSec/Moku-Next/blob/work/windows-desktop/docs/adr/0002-chapter-scan-variant-scope.md).
