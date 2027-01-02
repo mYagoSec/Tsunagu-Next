@@ -17,7 +17,6 @@ import (
 	"tsunagu/backend/internal/image"
 	"tsunagu/backend/internal/localsource"
 	"tsunagu/backend/internal/sandbox"
-	sandboxv1 "tsunagu/backend/internal/sandbox/gen/sandbox/v1"
 	"tsunagu/backend/internal/streamresolve"
 	"tsunagu/backend/internal/titles"
 )
