@@ -224,3 +224,10 @@ A auditoria do Tsunagu confirmou quatro camadas separadas:
 O comportamento está coberto por `backend/internal/sync/extension_languages_test.go::TestEveryLanguageOfAnExtensionBecomesASourceOfItsOwn`. O painel Moku de configurações da extensão expõe o switch de navegação das Sources adicionais; isso não se confunde com o filtro de catálogo, que começa como `null = All`.
 
 O relato de que extensões não aparecem quando nenhuma língua está selecionada ainda precisa ser associado à tela/controle exato. Não mudar o backend ou o comportamento nativo até reproduzir a rota e confirmar qual das camadas está sendo usada. Não inferir idioma de scan, não tratar ALL como agregador/fallback universal e não misturar Sources na leitura.
+
+## Continuidade Moku/Tsunagu — validação DOC-027/028 (02/01/2027)
+
+- A correção mais recente no lado Moku faz o filtro explícito ALL/EN/PT-BR selecionar também o package/Source primário do card; antes, o grupo podia aparecer no filtro PT-BR e ainda operar sobre o package ALL/EN por causa de `preferredExtensionLang`. Código Moku `a1acfe06fdedbddf6e16eeab324603204ea139ca`; Desktop e Windows Rust CI concluíram success (`53283148561`, `53283148585`).
+- Não houve alteração do backend Tsunagu para essa correção. As quatro camadas de idioma continuam separadas: lang de catálogo, Sources adicionais `package#sourceId` com toggle, configurações de conteúdo da Source e idioma individual do scan.
+- Setup automático antigo `53280665954` gerou artifact `18458753842`, mas foi acionado por push, não tem release ID e usa app version `0.17.0`; está classificado como não distribuível. Candidato oficial segue `L1-v1.0.1`/`0.17.1`, PLANNED, no handoff canônico do Moku.
+- Estado geral segue Lote 1.5; não importar backup pessoal Suwayomi até começo do Lote 2 depois do aceite do Lote 1.
