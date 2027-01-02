@@ -64,9 +64,11 @@ func (r *chapterResolver) Pages(ctx context.Context, obj *model.Chapter) ([]stri
 	if err != nil {
 		return nil, fmt.Errorf("sandbox unavailable: %w", err)
 	}
-	urls, _, err := titles.Try(ctx, r.serving(), chID, func(f titles.Fetch) ([]string, error) {
-		return client.GetPageURLs(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
-	})
+	source, err := r.serving().Own(ctx, chID)
+	if err != nil {
+		return nil, fmt.Errorf("resolving chapter Source: %w", err)
+	}
+	urls, err := client.GetPageURLs(ctx, source.ExtensionPackageName, source.SourceEntryID, source.SourceChapterID)
 	if err != nil {
 		return nil, fmt.Errorf("fetching page list: %w", err)
 	}

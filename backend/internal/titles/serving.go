@@ -78,6 +78,20 @@ func (s *Serving) own(ctx context.Context, chapterID int64) (Fetch, bool, error)
 	return f, err == nil, err
 }
 
+// Own returns the chapter's recorded Source without consulting remembered or
+// alternate Sources. Reader content must remain attached to the chapter's
+// identity even when another Source has a chapter with the same number.
+func (s *Serving) Own(ctx context.Context, chapterID int64) (Fetch, error) {
+	f, ok, err := s.own(ctx, chapterID)
+	if err != nil {
+		return Fetch{}, err
+	}
+	if !ok {
+		return Fetch{}, fmt.Errorf("chapter %d: %w", chapterID, ErrNoSource)
+	}
+	return f, nil
+}
+
 func (s *Serving) alternates(ctx context.Context, chapterID int64, own Fetch, haveOwn bool) ([]Fetch, error) {
 	rows, err := s.q.ListChapterAlternates(ctx, chapterID)
 	if err != nil || len(rows) == 0 {

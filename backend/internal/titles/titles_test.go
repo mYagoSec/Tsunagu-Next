@@ -334,6 +334,40 @@ func TestSplittingASourceMakesItsOwnTitle(t *testing.T) {
 	}
 }
 
+func TestOwnKeepsChapterSourceAfterFallbackWasRemembered(t *testing.T) {
+	f := newFixture(t)
+	m, _ := f.title("src.a", "/a", "T", 1)
+	b, err := f.store.Attach(f.ctx, m.ID, f.listing("src.b", "/b", "T"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.chapters(b, 1)
+
+	ownChapterID := f.chapterID("src.a", "/a", 1)
+	sv := titles.NewServing(f.q)
+	_, used, err := titles.Try(f.ctx, sv, ownChapterID, func(x titles.Fetch) (int, error) {
+		if x.ExtensionPackageName == "src.a" {
+			return 0, errors.New("source temporarily unavailable")
+		}
+		return 12, nil
+	})
+	if err != nil || used.ExtensionPackageName != "src.b" {
+		t.Fatalf("fixture did not establish alternate fallback: used=%+v err=%v", used, err)
+	}
+
+	// An old remembered fallback must never redirect a reader request away
+	// from the Source recorded on the selected chapter row.
+	got, err := sv.Own(f.ctx, ownChapterID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ChapterID != ownChapterID ||
+		got.ExtensionPackageName != "src.a" ||
+		got.SourceEntryID != "/a" {
+		t.Fatalf("exact chapter Source = %+v, want src.a /a for chapter %d", got, ownChapterID)
+	}
+}
+
 func TestReadingFallsBackToAnotherSource(t *testing.T) {
 	f := newFixture(t)
 	m, _ := f.title("src.a", "/a", "T", 1)

@@ -198,13 +198,16 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 		return
 	}
 
-	urls, dctx, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) ([]string, error) {
-		return client.GetPageURLs(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
-	})
+	source, err := h.serving().Own(ctx, chapterID)
 	if errors.Is(err, titles.ErrNoSource) {
 		http.Error(w, "chapter not found", http.StatusNotFound)
 		return
 	}
+	if err != nil {
+		http.Error(w, "resolving chapter Source failed", http.StatusBadGateway)
+		return
+	}
+	urls, err := client.GetPageURLs(ctx, source.ExtensionPackageName, source.SourceEntryID, source.SourceChapterID)
 	if err != nil {
 		http.Error(w, "fetching page list failed", http.StatusBadGateway)
 		return
@@ -215,16 +218,16 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 	}
 
 	if r.URL.Query().Has("fresh") {
-		mangaImages.drop(mangaImageKey(dctx.ExtensionPackageName, urls[pageNumber-1]))
+		mangaImages.drop(mangaImageKey(source.ExtensionPackageName, urls[pageNumber-1]))
 	}
-	data, ct, err := fetchMangaImage(ctx, client, dctx.ExtensionPackageName, urls[pageNumber-1])
+	data, ct, err := fetchMangaImage(ctx, client, source.ExtensionPackageName, urls[pageNumber-1])
 	if err != nil {
 		http.Error(w, "fetching image failed", http.StatusBadGateway)
 		return
 	}
 
 	end := pageNumber + readAhead
-	prefetchMangaImages(client, dctx.ExtensionPackageName, urls[pageNumber:min(end, len(urls))])
+	prefetchMangaImages(client, source.ExtensionPackageName, urls[pageNumber:min(end, len(urls))])
 	if end > len(urls) {
 		go h.warmNextChapter(chapterID, end-len(urls))
 	}
@@ -294,13 +297,15 @@ func (h *ContentHandler) warmChapter(chapterID int64, pages int) {
 	if err != nil {
 		return
 	}
-	urls, dctx, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) ([]string, error) {
-		return client.GetPageURLs(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
-	})
+	source, err := h.serving().Own(ctx, chapterID)
 	if err != nil {
 		return
 	}
-	prefetchMangaImages(client, dctx.ExtensionPackageName, urls[:min(pages, len(urls))])
+	urls, err := client.GetPageURLs(ctx, source.ExtensionPackageName, source.SourceEntryID, source.SourceChapterID)
+	if err != nil {
+		return
+	}
+	prefetchMangaImages(client, source.ExtensionPackageName, urls[:min(pages, len(urls))])
 }
 
 func (h *ContentHandler) serveText(w http.ResponseWriter, r *http.Request, chapterID int64) {
@@ -348,9 +353,16 @@ func (h *ContentHandler) serveText(w http.ResponseWriter, r *http.Request, chapt
 		return
 	}
 
-	resp, _, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) (*sandboxv1.TextContent, error) {
-		return client.GetChapterText(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
-	})
+	source, err := h.serving().Own(ctx, chapterID)
+	if errors.Is(err, titles.ErrNoSource) {
+		http.Error(w, "chapter not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "resolving chapter Source failed", http.StatusBadGateway)
+		return
+	}
+	resp, err := client.GetChapterText(ctx, source.ExtensionPackageName, source.SourceEntryID, source.SourceChapterID)
 	if err != nil {
 		http.Error(w, "fetching chapter text failed", http.StatusBadGateway)
 		return
