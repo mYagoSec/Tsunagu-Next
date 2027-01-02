@@ -342,6 +342,9 @@ func TestOwnKeepsChapterSourceAfterFallbackWasRemembered(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.chapters(b, 1)
+	// The alternate chapter is a different language; the current query must not
+	// authorize the reader to use it merely because the chapter number matches.
+	f.exec(`UPDATE extensions SET lang = 'pt_BR' WHERE id = ?`, f.exts["src.b"].ID)
 
 	ownChapterID := f.chapterID("src.a", "/a", 1)
 	sv := titles.NewServing(f.q)
